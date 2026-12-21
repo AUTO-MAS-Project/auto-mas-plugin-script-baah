@@ -1,4 +1,4 @@
-"""BAAH 托管与账号配置，保留内置专项的字段名、默认值和账号索引。"""
+"""BAAH 托管与账号配置，接手内置专项的旧配置和账号索引。"""
 
 from __future__ import annotations
 
@@ -11,9 +11,7 @@ from auto_mas_core.host.config import (
     ConfigCollection,
     ConfigGroup,
     DeclarativeBlock,
-    ExportContext,
     HostBlock,
-    NodeState,
     PluginBlock,
     UiHintsMap,
     UiVisibility,
@@ -21,10 +19,10 @@ from auto_mas_core.host.config import (
     collection,
     encrypted,
     legacy,
+    tz,
     ui,
     virtual_field,
 )
-from auto_mas_core.host.config_hints import LegacyMarker
 from auto_mas_core.host.config_types import (
     STANDARD_BLOCKED_DIRS,
     WindowsNameString,
@@ -32,15 +30,11 @@ from auto_mas_core.host.config_types import (
 )
 from auto_mas_core.host.models_config_queue import Webhook
 from auto_mas_core.host.models_config_shared import (
-    AccountRunFields,
     none_as,
 )
 from auto_mas_core.host.utils import UTC4
 from pydantic import (
     Field,
-    SerializationInfo,
-    SerializerFunctionWrapHandler,
-    model_serializer,
     model_validator,
 )
 
@@ -52,10 +46,10 @@ BAAHInstallPath = Annotated[
 
 def _tag_proxy(config: Any, label: str = "日常", tz: tzinfo = UTC4) -> dict[str, str]:
     if (
-        config.Data.LastProxyDate.astimezone(tz).date() == datetime.now(tz=tz).date()
-        and config.Data.ProxyTimes > 0
+        config.data.last_proxy_date.astimezone(tz).date() == datetime.now(tz=tz).date()
+        and config.data.proxy_times > 0
     ):
-        return {"text": f"{label}：已代理{config.Data.ProxyTimes}次", "color": "green"}
+        return {"text": f"{label}：已代理{config.data.proxy_times}次", "color": "green"}
     return {"text": f"{label}：未代理", "color": "orange"}
 
 
@@ -94,13 +88,27 @@ class BAAHUserConfig(UserEntry):
 
     ui_blocks = (
         HostBlock("config_restore"),
-        PluginBlock("account", fallback_groups=("info", "Data")),
+        PluginBlock("account", fallback_groups=("info", "data")),
+        HostBlock("game_binding"),
         DeclarativeBlock(("notify",)),
+        HostBlock("webhooks"),
     )
 
-    class DataFields(AccountRunFields): ...
+    class DataFields(ConfigGroup):
+        last_proxy_date: Annotated[
+            datetime,
+            tz(UTC4),
+            ui(format="date"),
+            legacy(group="Data", name="LastProxyDate"),
+        ] = Field(
+            default_factory=lambda: datetime(2000, 1, 1, tzinfo=UTC4),
+            description="上次代理日期",
+        )
+        proxy_times: Annotated[
+            int, Field(ge=0, le=9999), legacy(group="Data", name="ProxyTimes")
+        ] = Field(default=0, description="代理次数")
 
-    Data: DataFields = Field(default_factory=DataFields)
+    data: DataFields = Field(default_factory=DataFields)
 
     @model_validator(mode="before")
     @classmethod
@@ -186,7 +194,7 @@ class BAAHUserConfig(UserEntry):
     @virtual_field("ui.hints")
     def _get_ui_hints(self) -> UiHintsMap:
         hints = super()._get_ui_hints()
-        for hint in hints["Data"]:
+        for hint in hints["data"]:
             hint["editable"] = False
         return hints
 
@@ -207,55 +215,72 @@ class BAAHConfig(ScriptEntry):
     "BAAH 配置"
 
     class UpdateFields(ConfigGroup):
-        TakeoverEnabled: bool = Field(
+        takeover_enabled: Annotated[
+            bool, legacy(group="Update", name="TakeoverEnabled")
+        ] = Field(
             default=False,
             description="运行前由 MAS 下载校验并安装 BAAH 官方更新包，普通下载失败后沿用当前安装",
         )
-        Channel: Literal["stable", "beta"] = Field(
-            default="stable", description="BAAH 更新通道"
-        )
-        MirrorChyanCDK: Annotated[str, encrypted()] = Field(
+        channel: Annotated[
+            Literal["stable", "beta"], legacy(group="Update", name="Channel")
+        ] = Field(default="stable", description="BAAH 更新通道")
+        mirror_chyan_cdk: Annotated[
+            str, encrypted(), legacy(group="Update", name="MirrorChyanCDK")
+        ] = Field(
             default="",
             description="BAAH Mirror 酱 CDK，留空使用全局 CDK，无 CDK 使用 GitHub",
         )
 
-    Update: UpdateFields = Field(default_factory=UpdateFields)
+    updates: UpdateFields = Field(default_factory=UpdateFields)
 
     ui_blocks = (
-        DeclarativeBlock(("Info",)),
+        DeclarativeBlock(("info",)),
         HostBlock("game_binding"),
-        DeclarativeBlock(("Script", "Run", "Update")),
+        DeclarativeBlock(("script", "run", "updates")),
     )
 
-    class InfoFields(ConfigGroup):
-        Name: str = Field(
+    class InfoFields(ScriptEntry.Info):
+        name: Annotated[str, legacy(group="Info", name="Name")] = Field(
             default_factory=lambda: "新 BAAH 托管", description="托管名称"
         )
 
-    Info: InfoFields = Field(default_factory=InfoFields)
+    info: InfoFields = Field(default_factory=InfoFields)
 
     class RunFields(ConfigGroup):
-        HardTimeLimit: Annotated[int, Field(ge=1, le=9999), none_as(1)] = Field(
+        hard_time_limit: Annotated[
+            int,
+            Field(ge=1, le=9999),
+            none_as(1),
+            legacy(group="Run", name="HardTimeLimit"),
+        ] = Field(
             default_factory=lambda: 120,
             description="单账号运行总时限（分钟），包含等待和全部重试",
         )
 
-        RunTimeLimit: Annotated[int, Field(ge=1, le=9999), none_as(1)] = Field(
+        run_time_limit: Annotated[
+            int,
+            Field(ge=1, le=9999),
+            none_as(1),
+            legacy(group="Run", name="RunTimeLimit"),
+        ] = Field(
             default_factory=lambda: 60,
             description="运行时间限制（分钟）",
         )
 
-        RunTimesLimit: Annotated[int, Field(ge=1, le=9999), none_as(1)] = Field(
-            default_factory=lambda: 2, description="运行次数限制"
-        )
+        run_times_limit: Annotated[
+            int,
+            Field(ge=1, le=9999),
+            none_as(1),
+            legacy(group="Run", name="RunTimesLimit"),
+        ] = Field(default_factory=lambda: 2, description="运行次数限制")
 
-        failure_replay_enabled: Annotated[bool, ui(span=8)] = Field(
-            default=False, description="OBS 失败回放"
-        )
+        failure_replay_enabled: Annotated[
+            bool, ui(span=8), legacy(group="Run", name="failure_replay_enabled")
+        ] = Field(default=False, description="OBS 失败回放")
 
-    Run: RunFields = Field(default_factory=RunFields)
+    run: RunFields = Field(default_factory=RunFields)
 
-    @ui_visibility("Run.failure_replay_enabled")
+    @ui_visibility("run.failure_replay_enabled")
     def _failure_replay_visibility(self) -> UiVisibility:
         return (
             UiVisibility.SHOW
@@ -264,42 +289,42 @@ class BAAHConfig(ScriptEntry):
         )
 
     class ScriptFields(ConfigGroup):
-        BAAHPath: BAAHInstallPath = Field(
+        baah_path: Annotated[
+            BAAHInstallPath, legacy(group="Script", name="BAAHPath")
+        ] = Field(
             default_factory=lambda: None,
             description="BAAH 主程序路径；程序目录、配置目录与日志目录都从它派生",
         )
 
-        IfManageConfig: bool = Field(
+        if_manage_config: Annotated[
+            bool, legacy(group="Script", name="IfManageConfig")
+        ] = Field(
             default_factory=lambda: True,
             description="是否由本软件托管运行所需的关键配置项",
         )
 
-        PushLogEnabled: bool = Field(
+        push_log_enabled: Annotated[
+            bool, legacy(group="Script", name="PushLogEnabled")
+        ] = Field(
             default_factory=lambda: True,
             description="是否在任务报告中展示 BAAH 的任务节点详情",
         )
 
-    Script: ScriptFields = Field(default_factory=ScriptFields)
+    script: ScriptFields = Field(default_factory=ScriptFields)
     users: ConfigCollection[BAAHUserConfig] = collection(BAAHUserConfig)
-
-    class Metadata(ScriptEntry.Info):
-        name: Virtual[str] = None
-
-    info: Metadata = Field(default_factory=Metadata)
-
-    @virtual_field("info.name")
-    def plugin_name(self):
-        return self.Info.Name
 
     @virtual_field("ui.hints")
     def _get_ui_hints(self) -> UiHintsMap:
         hints = super()._get_ui_hints()
-        for hint in hints["Info"]:
+        for hint in hints["info"]:
             hint.pop("description", None)
-        for hint in hints["Update"]:
-            if hint["field"] == "Channel":
+        for hint in hints["updates"]:
+            if hint["field"] == "channel":
                 hint.pop("description", None)
-            if hint["field"] == "MirrorChyanCDK" and not self.Update.TakeoverEnabled:
+            if (
+                hint["field"] == "mirror_chyan_cdk"
+                and not self.updates.takeover_enabled
+            ):
                 hint["editable"] = False
         return hints
 
@@ -320,42 +345,3 @@ class BAAHConfig(ScriptEntry):
         await super()._activate_from_payload(
             self.normalize_payload(payload), regenerate_uuids=regenerate_uuids
         )
-
-    @model_serializer(mode="wrap")
-    def _serialize(
-        self, handler: SerializerFunctionWrapHandler, info: SerializationInfo
-    ):
-        document = super()._serialize(handler, info)
-        if (
-            info.mode == "json"
-            and ExportContext.from_dump(info.context).audience in ("persist", "export")
-            and self.activation_state == NodeState.ACTIVE
-        ):
-            # 旧宿主仍按 UserData 加载账号；只在框架已经展开集合后写回旧键。
-            document["UserData"] = document.pop("users")
-            # 内置版仍从 UserData 下的旧字段读取。只转换磁盘和导出副本，
-            # 不在运行模型或 API 上维护两套值。
-            for user in document["UserData"]["data"].values():
-                for group, model, old_group in (
-                    ("info", BAAHUserConfig.InfoFields, "Info"),
-                    ("notify", BAAHUserConfig.NotifyFields, "Notify"),
-                ):
-                    values = user.get(group, {})
-                    for name, field in model.model_fields.items():
-                        if name not in values:
-                            continue
-                        for marker in field.metadata:
-                            if (
-                                isinstance(marker, LegacyMarker)
-                                and marker.group == old_group
-                                and marker.convert is None
-                            ):
-                                user.setdefault(old_group, {})[marker.name] = (
-                                    values.pop(name)
-                                )
-                                break
-                    if not values:
-                        user.pop(group, None)
-                if "custom_webhooks" in user:
-                    user["Notify_CustomWebhooks"] = user.pop("custom_webhooks")
-        return document

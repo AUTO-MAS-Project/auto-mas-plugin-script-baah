@@ -88,7 +88,7 @@ class BAAHExpander(UserExpander[BAAHConfig]):
     async def check(self) -> str | None:
         script_config = self.script_config
         ## 程序目录、配置目录与日志目录都由 BAAHPath 派生，只需校验它
-        path = script_config.Script.BAAHPath
+        path = script_config.script.baah_path
         if path is None:
             return "未填写 BAAH 主程序路径, 请检查托管配置中的主程序路径设置！"
         if not path.is_file():
@@ -127,7 +127,7 @@ class BAAHExpander(UserExpander[BAAHConfig]):
         return worker
 
     async def _prepare_script_update(self) -> None:
-        root = self.script_config.Script.BAAHPath.parent
+        root = self.script_config.script.baah_path.parent
         lock = update_files.directory_lock(root.resolve())
         await lock.acquire()
         self._directory_lock = lock
@@ -211,7 +211,7 @@ class BAAHExpander(UserExpander[BAAHConfig]):
             await self.script_info.set_log(f"BAAH 自动修复：{result}")
             return
 
-        if self.script_config.Update.TakeoverEnabled:
+        if self.script_config.updates.takeover_enabled:
 
             async def progress(downloaded: int, total: int, speed: float) -> None:
                 await self.script_info.set_log(

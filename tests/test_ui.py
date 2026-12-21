@@ -103,10 +103,12 @@ async def test_native_account_panel_and_editor_blocks(monkeypatch):
         HostBlockOut(name="config_restore"),
         PluginBlockOut(
             pageId="account",
-            fallbackGroups=["info", "Data"],
+            fallbackGroups=["info", "data"],
             mount=frontend.surface_mount(name=NAME, page="account"),
         ),
+        HostBlockOut(name="game_binding"),
         DeclarativeBlockOut(groups=["notify"]),
+        HostBlockOut(name="webhooks"),
     ]
 
 

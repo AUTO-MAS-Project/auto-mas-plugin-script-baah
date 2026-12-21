@@ -18,7 +18,7 @@ TEMPLATE = Path(str(files("baah_adapter").joinpath("resources/recommended.json")
 def installed_baah(tmp_path):
     exe = tmp_path / "BAAH.exe"
     exe.touch()
-    script = BAAHConfig(Script={"BAAHPath": exe})
+    script = BAAHConfig(script={"baah_path": exe})
     return BAAHConfigService(get_script=lambda _: script, template_path=TEMPLATE)
 
 
@@ -82,7 +82,7 @@ async def test_busy_installation_refuses_creation(tmp_path, installed_baah):
 async def test_missing_template_does_not_create_empty_config(tmp_path):
     exe = tmp_path / "BAAH.exe"
     exe.touch()
-    script = BAAHConfig(Script={"BAAHPath": exe})
+    script = BAAHConfig(script={"baah_path": exe})
     service = BAAHConfigService(
         get_script=lambda _: script, template_path=tmp_path / "missing.json"
     )

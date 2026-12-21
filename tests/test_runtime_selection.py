@@ -72,7 +72,7 @@ async def test_prepare_keeps_only_selected_runnable_accounts(
 async def test_cancel_preserves_last_account_state_after_cleanup(tmp_path, monkeypatch):
     exe = tmp_path / "BAAH.exe"
     exe.touch()
-    config = BAAHConfig(Script={"BAAHPath": exe})
+    config = BAAHConfig(script={"baah_path": exe})
     await config.activate()
     root = TaskItem()
     await root.activate()

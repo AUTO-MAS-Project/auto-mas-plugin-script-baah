@@ -35,9 +35,9 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
 
       const disabled = computed(() => updating.value || panel.locked.value || panel.busy.value)
       const infoValues = computed(() => panel.values.value.info || {})
-      const dataValues = computed(() => panel.values.value.Data || {})
-      const lastProxyDate = computed(() => formatProxyDate(dataValues.value.LastProxyDate || ''))
-      const proxyTimes = computed(() => String(dataValues.value.ProxyTimes ?? 0))
+      const dataValues = computed(() => panel.values.value.data || {})
+      const lastProxyDate = computed(() => formatProxyDate(dataValues.value.last_proxy_date || ''))
+      const proxyTimes = computed(() => String(dataValues.value.proxy_times ?? 0))
 
       function syncDraft() {
         const info = infoValues.value
@@ -328,7 +328,7 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
                                 default: () =>
                                   h(
                                     antd.FormItem,
-                                    { label: t('Data.LastProxyDate.label') },
+                                    { label: t('data.last_proxy_date.label') },
                                     {
                                       default: () =>
                                         h(
@@ -347,7 +347,7 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
                                 default: () =>
                                   h(
                                     antd.FormItem,
-                                    { label: t('Data.ProxyTimes.label') },
+                                    { label: t('data.proxy_times.label') },
                                     {
                                       default: () =>
                                         h('div', { class: 'baah-stat-value' }, proxyTimes.value),
