@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime
-from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
+from auto_mas_core import History
 from auto_mas_core.host.core import Notify
 from auto_mas_core.host.models_task import TaskItem, TaskScriptItem, TaskUserItem
 
@@ -74,9 +74,7 @@ async def test_failure_history_and_retry(
     run.kill_managed_process = AsyncMock()
     saved = AsyncMock()
     published = AsyncMock()
-    expander.history = SimpleNamespace(
-        begin_user_history_capture=Mock(), save_user_history=saved
-    )
+    monkeypatch.setattr(History, "record", saved)
     monkeypatch.setattr(Notify, "push_statistics_report", published)
 
     await run.main_logic()
@@ -85,7 +83,8 @@ async def test_failure_history_and_retry(
     assert run.run_once.await_count == tries
     assert run.run_complete == (tries == 2)
     run.kill_managed_process.assert_awaited_once()
-    records = saved.await_args.args[0]
+    records = [call.args[0] for call in saved.await_args_list]
+    assert len(records) == tries
     assert records[0].status == "error"
     assert records[0].message == first_message
     payload = str(published.await_args.kwargs["payload"])
