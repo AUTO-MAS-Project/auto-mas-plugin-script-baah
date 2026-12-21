@@ -191,10 +191,10 @@ async def prepare_update(
     recovery_receipt: bytes | None = None,
 ) -> PreparedUpdate | None:
     """只读当前版本，在 MAS 数据目录下载并校验；允许与上一轮 BAAH 运行并行。"""
-    channel = config.Update.Channel
+    channel = config.updates.channel
     cdk = (
-        config.Update.MirrorChyanCDK.strip()
-        or Config.setting.Update.MirrorChyanCDK.strip()
+        config.updates.mirror_chyan_cdk.strip()
+        or Config.setting.updates.mirror_chyan_cdk.strip()
     )
     proxy = Config.proxy
     root = root.resolve()

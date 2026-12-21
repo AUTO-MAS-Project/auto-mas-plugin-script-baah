@@ -162,7 +162,7 @@ class AutoProxyTask(AutoProxyWorker):
         项写进 BAAH 根本不读的文件，或每次都等满 60 秒「未找到日志文件」。
         """
 
-        baah_path = self.script_config.Script.BAAHPath
+        baah_path = self.script_config.script.baah_path
         if baah_path is None:
             raise ValueError("BAAH路径未配置，请检查路径设置")
         self.baah_path = baah_path
@@ -234,12 +234,12 @@ class AutoProxyTask(AutoProxyWorker):
         self.log_monitor = None
 
         ## 配置托管总开关：关闭时照常启动 BAAH，但不改动它的任何配置文件
-        self.if_manage_config = bool(self.script_config.Script.IfManageConfig)
+        self.if_manage_config = bool(self.script_config.script.if_manage_config)
         ## BAAH 没有账号覆写常规配置面板，模拟器等托管项只受托管级总开关控制。
         ## 推送任务节点详情开关：关闭时**不创建 log_box**（不读日志、不匹配），
         ## 该账号 push_log 保持为空，报告自然不含 BAAH 的任务节点；任务日志记录
         ## 与结果判定都不受它影响，照常进行
-        self.push_log_enabled = bool(self.script_config.Script.PushLogEnabled)
+        self.push_log_enabled = bool(self.script_config.script.push_log_enabled)
         self._log_source = None
         self._log_pipeline = None
 
@@ -261,7 +261,7 @@ class AutoProxyTask(AutoProxyWorker):
         return now - self._progress_at > minutes * 60
 
     async def main_task(self) -> None:
-        minutes = self.script_config.Run.HardTimeLimit
+        minutes = self.script_config.run.hard_time_limit
         deadline = asyncio.timeout(minutes * 60)
         try:
             async with deadline:
@@ -294,10 +294,10 @@ class AutoProxyTask(AutoProxyWorker):
         ## 每日重置：跨天后代理次数归零，账号标签里的「任务」状态才会重新变成
         ## 「未代理」（通用脚本同一套口径）
         curdate = datetime.now(tz=UTC4).strftime("%Y-%m-%d")
-        if self.user_config.Data.LastProxyDate.strftime("%Y-%m-%d") != curdate:
-            self.user_config.Data.LastProxyDate = datetime.now(tz=UTC4)
+        if self.user_config.data.last_proxy_date.strftime("%Y-%m-%d") != curdate:
+            self.user_config.data.last_proxy_date = datetime.now(tz=UTC4)
             await self.user_config.commit()
-            self.user_config.Data.ProxyTimes = 0
+            self.user_config.data.proxy_times = 0
             await self.user_config.commit()
 
         self.check_result = await self._check_installation()
@@ -317,15 +317,15 @@ class AutoProxyTask(AutoProxyWorker):
 
         logger.info(f"开始代理账号: {self.cur_user_uid}")
 
-        for i in range(self.script_config.Run.RunTimesLimit):
+        for i in range(self.script_config.run.run_times_limit):
             if self.run_complete:
                 break
             begin_attempt(self, i + 1)
             self._replay.started = False
-            self._last_attempt = i + 1 == self.script_config.Run.RunTimesLimit
+            self._last_attempt = i + 1 == self.script_config.run.run_times_limit
 
             logger.info(
-                f"账号 {self.user_info.name} - 尝试次数: {i + 1}/{self.script_config.Run.RunTimesLimit}"
+                f"账号 {self.user_info.name} - 尝试次数: {i + 1}/{self.script_config.run.run_times_limit}"
             )
             self.log_start_time = datetime.now().astimezone()
             self.log_start_at = time.monotonic()
@@ -618,7 +618,7 @@ class AutoProxyTask(AutoProxyWorker):
         if hit := match_log_signs(log, self.log_signs, key="success"):
             status, key = "Success!", hit.key
         elif self.is_log_stalled(
-            latest_time, minutes=self.script_config.Run.RunTimeLimit
+            latest_time, minutes=self.script_config.run.run_time_limit
         ):
             status, key = "脚本进程超时", "log_timeout"
         elif hit := match_log_signs(log, self.log_signs, key="failure"):
@@ -699,7 +699,7 @@ class AutoProxyTask(AutoProxyWorker):
             and self.cur_user_log.status != "Success!"
             and not self.run_complete
             and not self.stopped_manually
-            and self.script_config.Run.failure_replay_enabled
+            and self.script_config.run.failure_replay_enabled
         )
 
     async def finish(self):
@@ -721,14 +721,14 @@ class AutoProxyTask(AutoProxyWorker):
             ## 与通用脚本同一套口径：当天首次成功才递减剩余天数，代理次数始终累加。
             ## 不更新的话账号标签会一直停在「任务：未代理」、剩余天数也不减
             if (
-                self.user_config.Data.ProxyTimes == 0
+                self.user_config.data.proxy_times == 0
                 and self.user_config.info.remained_day != -1
             ):
                 self.user_config.info.remained_day = (
                     self.user_config.info.remained_day - 1
                 )
                 await self.user_config.commit()
-            self.user_config.Data.ProxyTimes = self.user_config.Data.ProxyTimes + 1
+            self.user_config.data.proxy_times = self.user_config.data.proxy_times + 1
             await self.user_config.commit()
 
         history_records = []

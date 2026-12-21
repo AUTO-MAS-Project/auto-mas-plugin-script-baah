@@ -93,7 +93,7 @@ def _config_dir_or_none(ctx: _utils_config_restore.RestoreContext) -> str | None
     恢复回调仍走 :func:`_config_dir`（恢复是显式用户操作，未配置报错合理）。
     """
 
-    raw = str(ctx.script_config.Script.BAAHPath or "").strip()
+    raw = str(ctx.script_config.script.baah_path or "").strip()
     if not raw:
         return None
     return str(Path(raw).parent / CONFIG_DIR_NAME)
@@ -169,7 +169,7 @@ async def _native_files(
 async def _native_root(ctx: _utils_config_restore.RestoreContext) -> Path | None:
     """归档根按 BAAHPath 派生（按配置目录指纹 + 账号分桶）；未配置返回 ``None``。"""
 
-    raw = str(ctx.script_config.Script.BAAHPath or "").strip()
+    raw = str(ctx.script_config.script.baah_path or "").strip()
     if not raw:
         return None
     return native_backup_root(str(Path(raw).parent / CONFIG_DIR_NAME), ctx.user_id)

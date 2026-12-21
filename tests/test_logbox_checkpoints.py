@@ -32,7 +32,7 @@ async def test_report_delivers_only_named_source_matches_once(tmp_path, monkeypa
 
     exe = tmp_path / "BAAH.exe"
     exe.touch()
-    config, account = BAAHConfig(Script={"BAAHPath": exe}), BAAHUserConfig()
+    config, account = BAAHConfig(script={"baah_path": exe}), BAAHUserConfig()
     await config.activate()
     await account.activate()
     expander = BAAHExpander(script, config)

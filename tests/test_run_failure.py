@@ -56,7 +56,7 @@ async def test_failure_history_and_retry(
     await script.users.commit()
     exe = tmp_path / "BAAH.exe"
     exe.touch()
-    config = BAAHConfig(Script={"BAAHPath": exe}, Run={"RunTimesLimit": 2})
+    config = BAAHConfig(script={"baah_path": exe}, run={"run_times_limit": 2})
     account = BAAHUserConfig()
     await config.activate()
     await account.activate()

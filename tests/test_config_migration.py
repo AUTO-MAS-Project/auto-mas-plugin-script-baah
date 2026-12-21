@@ -54,9 +54,10 @@ async def test_legacy_users_survive_save_reload_and_export():
         and first.info.activity_line_type == "Globle"
     )
     assert (
-        first.Data.ProxyTimes == 3 and first.notify.to_address == "baah@example.invalid"
+        first.data.proxy_times == 3
+        and first.notify.to_address == "baah@example.invalid"
     )
-    assert first.Data.LastProxyDate.isoformat() == "2026-11-05T01:00:00+04:00"
+    assert first.data.last_proxy_date.isoformat() == "2026-11-05T01:00:00+04:00"
     first.info.config_name = "另一份配置"
     await first.commit()
 
@@ -66,9 +67,10 @@ async def test_legacy_users_survive_save_reload_and_export():
     )
     assert "users" in script.model_dump(context={"audience": "api"})
     document = scripts.model_dump(context={"audience": "persist"})
-    stored = document["data"][str(script_id)]["UserData"]
+    stored = document["data"][str(script_id)]["users"]
+    assert "UserData" not in document["data"][str(script_id)]
     assert stored["order"] == users["order"]
-    assert stored["data"][str(accounts[0])]["Info"]["ConfigName"] == "另一份配置"
+    assert stored["data"][str(accounts[0])]["info"]["config_name"] == "另一份配置"
     restored = ConfigCollection.build([BAAHConfig], payload=document)
     await restored.activate()
     assert restored[script_id].users[accounts[1]].info.config_name == "共享文件"

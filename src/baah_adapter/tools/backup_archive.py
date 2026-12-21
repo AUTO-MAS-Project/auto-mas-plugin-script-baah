@@ -69,7 +69,7 @@ logger = get_logger("BAAH 配置备份")
 # ══════════════════ MAS 账号字段侧车 ══════════════════
 
 _OVERLAY_INFO_KEYS = ("ConfigName", "IfQuickConfig")
-"""MAS 编辑页字段（UserData.Info）"""
+"""MAS 编辑页字段（UserData.info）"""
 
 _OVERLAY_PREVIEW_ONLY_KEYS = {"IfQuickConfig"}
 """历史兼容字段仅预览不回填；BAAH 运行不消费 IfQuickConfig"""
@@ -96,12 +96,9 @@ def group_overlay(overlay: dict) -> dict[str, dict]:
     IfQuickConfig 仅兼容保留，不参与 BAAH 运行，维持只预览不回填的规则。
     """
 
-    grouped: dict[str, dict] = {}
-    for key, value in overlay.items():
-        if key in _OVERLAY_PREVIEW_ONLY_KEYS:
-            continue
-        grouped.setdefault("Info", {})[key] = value
-    return grouped
+    if "ConfigName" not in overlay:
+        return {}
+    return {"info": {"config_name": overlay["ConfigName"]}}
 
 
 def mas_backup_root(script_id: str, user_id: str) -> Path:

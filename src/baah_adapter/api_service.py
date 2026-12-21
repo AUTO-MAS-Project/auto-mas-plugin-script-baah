@@ -44,7 +44,7 @@ class BAAHConfigService:
         if not isinstance(script_config, BAAHConfig):
             raise TypeError("托管配置类型错误, 不是 BAAH 类型")
 
-        baah_path = script_config.Script.BAAHPath
+        baah_path = script_config.script.baah_path
         if baah_path is None:
             return []
         return list_config_names(baah_path.parent / CONFIG_DIR_NAME)
@@ -56,7 +56,7 @@ class BAAHConfigService:
             raise TypeError("托管配置类型错误, 不是 BAAH 类型")
         if script_config.is_locked:
             raise RuntimeError("托管正在运行，请停止后再生成配置")
-        baah_path = script_config.Script.BAAHPath
+        baah_path = script_config.script.baah_path
         if baah_path is None or not baah_path.is_file():
             raise ValueError("请先设置有效的 BAAH 主程序路径")
 
