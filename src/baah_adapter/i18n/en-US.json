@@ -31,7 +31,7 @@
   "plugins.baah_adapter.script.config.script.baah_path.label": "Main program path",
   "plugins.baah_adapter.script.config.script.baah_path.tip": "Full path of the BAAH main program (BAAH.exe); the program directory and its config and log directories are all derived from it",
   "plugins.baah_adapter.script.config.script.if_manage_config.label": "Manage key settings",
-  "plugins.baah_adapter.script.config.script.if_manage_config.tip": "When on, this app writes the settings BAAH needs before the run (exit when finished, write logs to disk) and restores your original values afterwards Turn off BAAH auto-starting the emulator: leave its \"emulator path\" empty and let this app start the emulator. With \"Manage key settings\" on this app blanks that field for you; if you set it to No, clear it yourself in BAAH, otherwise both sides will launch an emulator and fight over it",
+  "plugins.baah_adapter.script.config.script.if_manage_config.tip": "When on, this app writes the settings BAAH needs before the run (exit when finished, write logs to disk) and restores your original values afterwards. Turn off BAAH auto-starting the emulator: leave its \"emulator path\" empty and let this app start the emulator. With \"Manage key settings\" on this app blanks that field for you; if you set it to No, clear it yourself in BAAH, otherwise both sides will launch an emulator and fight over it",
   "plugins.baah_adapter.script.config.script.push_log_enabled.label": "Push task node details",
   "plugins.baah_adapter.script.config.script.push_log_enabled.tip": "When on, the BAAH task nodes of this run (finished / skipped / failed) are included in the task report; when off no task nodes are collected, while the run log and the result decision stay unchanged",
   "plugins.baah_adapter.script.config.run.hard_time_limit.label": "Per-account total run limit (minutes)",
@@ -53,5 +53,10 @@
   "plugins.baah_adapter.scripts.type.BAAH": "BAAH",
   "plugins.baah_adapter.scripts.create.typeDesc.BAAH": "Blue Archive Aris Helper · daily task automation with instance management",
   "plugins.baah_adapter.script.config.run.failure_replay_enabled.label": "OBS Failure Replay",
-  "plugins.baah_adapter.script.config.run.failure_replay_enabled.tip": "Save a replay only after the final failure of an account in this configuration. Set up and enable OBS Failure Replay in the toolbox first."
+  "plugins.baah_adapter.script.config.run.failure_replay_enabled.tip": "Save a replay only after the final failure of an account in this configuration. Set up and enable OBS Failure Replay in the toolbox first.",
+  "plugins.baah_adapter.user.config.notify.enabled.tip": "Enable task notifications for this account.",
+  "plugins.baah_adapter.user.config.notify.if_send_mail.tip": "Send this account’s notifications by email.",
+  "plugins.baah_adapter.user.config.notify.to_address.tip": "Enter the email address that should receive this account’s notifications.",
+  "plugins.baah_adapter.user.config.notify.if_server_chan.tip": "Send this account’s notifications via ServerChan.",
+  "plugins.baah_adapter.user.config.notify.if_send_statistic.tip": "Include statistics in account notifications."
 }

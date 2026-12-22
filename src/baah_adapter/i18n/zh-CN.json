@@ -53,5 +53,10 @@
   "plugins.baah_adapter.scripts.type.BAAH": "BAAH脚本",
   "plugins.baah_adapter.scripts.create.typeDesc.BAAH": "碧蓝档案爱丽丝助手专项，自动完成每日任务与多实例（账号）管理",
   "plugins.baah_adapter.script.config.run.failure_replay_enabled.label": "OBS 失败回放",
-  "plugins.baah_adapter.script.config.run.failure_replay_enabled.tip": "仅在本托管的账号最终失败时保存回放。需在工具箱中配置并启用「OBS 失败回放」。"
+  "plugins.baah_adapter.script.config.run.failure_replay_enabled.tip": "仅在本托管的账号最终失败时保存回放。需在工具箱中配置并启用「OBS 失败回放」。",
+  "plugins.baah_adapter.user.config.notify.enabled.tip": "启用此账号的任务通知。",
+  "plugins.baah_adapter.user.config.notify.if_send_mail.tip": "通过电子邮件发送此账号的通知。",
+  "plugins.baah_adapter.user.config.notify.to_address.tip": "输入接收此账号通知的电子邮箱。",
+  "plugins.baah_adapter.user.config.notify.if_server_chan.tip": "通过 Server 酱发送此账号的通知。",
+  "plugins.baah_adapter.user.config.notify.if_send_statistic.tip": "在账号通知中发送统计信息。"
 }
