@@ -366,7 +366,7 @@ class AutoProxyTask(AutoProxyWorker):
             with operation(self, "start_game"):
                 # [即将移除][兼容旧专项] 仅转发显式传入的 handle，不申请或释放设备。
                 device_info = await self.emulator.open(
-                    str(game_device_id(self.cur_user_config, device=self.device))
+                    str(game_device_id(self.user_config, device=self.device))
                 )
         except Exception as e:
             logger.opt(exception=True).warning(f"启动模拟器失败: {e}")
