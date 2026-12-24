@@ -58,5 +58,5 @@
   "plugins.baah_adapter.user.config.notify.if_send_mail.tip": "Sende die Benachrichtigungen dieses Kontos per E-Mail.",
   "plugins.baah_adapter.user.config.notify.to_address.tip": "Gib die E-Mail-Adresse für Benachrichtigungen dieses Kontos ein.",
   "plugins.baah_adapter.user.config.notify.if_server_chan.tip": "Sende die Benachrichtigungen dieses Kontos über ServerChan.",
-  "plugins.baah_adapter.user.config.notify.if_send_statistic.tip": "Füge Kontobenachrichtigungen Statistiken hinzu."
+  "plugins.baah_adapter.user.config.notify.if_send_statistic.tip": "Sende den Ausführungsbericht nach Abschluss an die Benachrichtigungskanäle dieses Kontos. Wenn deaktiviert, erhält dieses Konto keine Benachrichtigungen."
 }

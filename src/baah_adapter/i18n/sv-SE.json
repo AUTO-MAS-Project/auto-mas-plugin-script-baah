@@ -58,5 +58,5 @@
   "plugins.baah_adapter.user.config.notify.if_send_mail.tip": "Skicka kontots aviseringar via e-post.",
   "plugins.baah_adapter.user.config.notify.to_address.tip": "Ange e-postadressen som ska ta emot kontots aviseringar.",
   "plugins.baah_adapter.user.config.notify.if_server_chan.tip": "Skicka kontots aviseringar via ServerChan.",
-  "plugins.baah_adapter.user.config.notify.if_send_statistic.tip": "Ta med statistik i kontots aviseringar."
+  "plugins.baah_adapter.user.config.notify.if_send_statistic.tip": "Skicka körningsrapporten till kontots aviseringskanaler när körningen är klar. När alternativet är avstängt får det här kontot inga aviseringar."
 }

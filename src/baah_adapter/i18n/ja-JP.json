@@ -58,5 +58,5 @@
   "plugins.baah_adapter.user.config.notify.if_send_mail.tip": "このアカウントの通知をメールで送信します。",
   "plugins.baah_adapter.user.config.notify.to_address.tip": "このアカウントの通知を受け取るメールアドレスを入力します。",
   "plugins.baah_adapter.user.config.notify.if_server_chan.tip": "ServerChan 経由でこのアカウントの通知を送信します。",
-  "plugins.baah_adapter.user.config.notify.if_send_statistic.tip": "アカウント通知に統計情報を含めます。"
+  "plugins.baah_adapter.user.config.notify.if_send_statistic.tip": "実行終了後に統計レポートをこのアカウントの通知先へ送信します。オフにすると、このアカウントには通知が届きません。"
 }

@@ -58,5 +58,5 @@
   "plugins.baah_adapter.user.config.notify.if_send_mail.tip": "通过电子邮件发送此账号的通知。",
   "plugins.baah_adapter.user.config.notify.to_address.tip": "输入接收此账号通知的电子邮箱。",
   "plugins.baah_adapter.user.config.notify.if_server_chan.tip": "通过 Server 酱发送此账号的通知。",
-  "plugins.baah_adapter.user.config.notify.if_send_statistic.tip": "在账号通知中发送统计信息。"
+  "plugins.baah_adapter.user.config.notify.if_send_statistic.tip": "运行结束后把统计报告发送到此账号的通知渠道；关闭后此账号不会收到通知。"
 }

@@ -58,5 +58,5 @@
   "plugins.baah_adapter.user.config.notify.if_send_mail.tip": "Send this account’s notifications by email.",
   "plugins.baah_adapter.user.config.notify.to_address.tip": "Enter the email address that should receive this account’s notifications.",
   "plugins.baah_adapter.user.config.notify.if_server_chan.tip": "Send this account’s notifications via ServerChan.",
-  "plugins.baah_adapter.user.config.notify.if_send_statistic.tip": "Include statistics in account notifications."
+  "plugins.baah_adapter.user.config.notify.if_send_statistic.tip": "Send the run report to this account's notification channels. When off, this account receives no notifications."
 }
