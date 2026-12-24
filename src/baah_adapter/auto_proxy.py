@@ -108,7 +108,10 @@ def _requires_manual_game_update(log: str) -> bool:
     # 只认本轮 BAAH 顶层错误行，忽略先前异常的堆栈及转述错误的普通日志。
     for line in reversed(log.splitlines()):
         if match := _FAILURE_LINE.fullmatch(line.strip()):
-            return match[1].strip() == _MANUAL_GAME_UPDATE
+            return match[1].strip() in (
+                _MANUAL_GAME_UPDATE,
+                "New version detected, auto update is not enabled, please update manually",
+            )
     return False
 
 
