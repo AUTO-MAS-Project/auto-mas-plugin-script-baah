@@ -3,11 +3,34 @@
   "pages": {
     "account": {
       "web": {
-        "entry": "account.js",
         "panelApi": 2,
-        "styles": ["account.css"]
+        "styles": ["account.css"],
+        "components": {
+          "baah-account": { "kind": "block", "entry": "account.js" }
+        },
+        "blueprint": [
+          { "use": "baah-account" },
+          { "use": "game-binding" },
+          { "use": "notify" },
+          { "use": "webhooks" },
+          { "use": "config-restore" }
+        ]
+      }
+    },
+    "script": {
+      "web": {
+        "panelApi": 2,
+        "blueprint": [
+          { "use": "declarative-group", "props": { "groups": ["info"] } },
+          { "use": "game-binding" },
+          { "use": "declarative-group", "props": { "groups": ["script", "run", "updates"] } }
+        ]
       }
     }
   },
-  "bindings": []
+  "bindings": [
+    { "surface": "user", "scriptType": "BAAH", "page": "account" },
+    { "surface": "script", "scriptType": "BAAH", "page": "script" },
+    { "surface": "setup", "scriptType": "BAAH", "page": "script" }
+  ]
 }
