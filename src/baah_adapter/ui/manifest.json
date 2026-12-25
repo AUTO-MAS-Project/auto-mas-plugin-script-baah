@@ -6,10 +6,10 @@
         "panelApi": 2,
         "styles": ["account.css"],
         "components": {
-          "baah-account": { "kind": "block", "entry": "account.js" }
+          "baah_adapter:account": { "kind": "block", "entry": "account.js" }
         },
         "blueprint": [
-          { "use": "baah-account" },
+          { "use": "baah_adapter:account" },
           { "use": "game-binding" },
           { "use": "notify" },
           { "use": "webhooks" },

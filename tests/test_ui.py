@@ -73,9 +73,9 @@ async def test_native_account_panel_and_editor_blocks(monkeypatch):
     assert page_info.panelApi == 2
     assert page_info.entry is None
     assert page_info.styles == ["account.css"]
-    assert page_info.components["baah-account"].entry == "account.js"
+    assert page_info.components["baah_adapter:account"].entry == "account.js"
     assert [node.use for node in page_info.blueprint] == [
-        "baah-account",
+        "baah_adapter:account",
         "game-binding",
         "notify",
         "webhooks",
