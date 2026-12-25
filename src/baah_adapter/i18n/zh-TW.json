@@ -53,5 +53,10 @@
   "plugins.baah_adapter.scripts.type.BAAH": "BAAH腳本",
   "plugins.baah_adapter.scripts.create.typeDesc.BAAH": "碧藍檔案愛麗絲助手專項，自動完成每日任務與多例項（帳號）管理",
   "plugins.baah_adapter.script.config.run.failure_replay_enabled.label": "OBS 失敗重播",
-  "plugins.baah_adapter.script.config.run.failure_replay_enabled.tip": "僅在此託管的帳號最終失敗時儲存重播。請先在工具箱中設定並啟用「OBS 失敗重播」。"
+  "plugins.baah_adapter.script.config.run.failure_replay_enabled.tip": "僅在此託管的帳號最終失敗時儲存重播。請先在工具箱中設定並啟用「OBS 失敗重播」。",
+  "plugins.baah_adapter.user.config.notify.enabled.tip": "啟用此帳號的任務通知。",
+  "plugins.baah_adapter.user.config.notify.if_send_mail.tip": "透過電子郵件傳送此帳號的通知。",
+  "plugins.baah_adapter.user.config.notify.to_address.tip": "輸入接收此帳號通知的電子郵件地址。",
+  "plugins.baah_adapter.user.config.notify.if_server_chan.tip": "透過 Server 醬傳送此帳號的通知。",
+  "plugins.baah_adapter.user.config.notify.if_send_statistic.tip": "執行結束後將統計報告傳送到此帳號的通知管道；關閉後此帳號不會收到通知。"
 }

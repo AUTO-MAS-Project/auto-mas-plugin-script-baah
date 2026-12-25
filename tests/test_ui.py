@@ -160,3 +160,18 @@ def test_wheel_contains_ui_assets(monkeypatch, tmp_path):
             f"{NAME}/ui/account.css",
         } <= names
         assert f"{NAME}/ui/account.html" not in names
+
+
+def test_notification_form_has_translated_account_hints():
+    # server_chan_key.tip is already supplied by the host's user-scope fallback.
+    fields = (
+        "enabled",
+        "if_send_mail",
+        "to_address",
+        "if_server_chan",
+        "if_send_statistic",
+    )
+    for path in (PACKAGE / "i18n").glob("*.json"):
+        messages = json.loads(path.read_text(encoding="utf-8"))
+        for field in fields:
+            assert messages[f"plugins.{NAME}.user.config.notify.{field}.tip"].strip()
