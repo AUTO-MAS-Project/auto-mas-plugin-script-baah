@@ -33,6 +33,7 @@ import re
 import time
 import uuid
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 
 from auto_mas_core import AutoProxyWorker
@@ -369,7 +370,7 @@ class AutoProxyTask(AutoProxyWorker):
             with operation(self, "start_game"):
                 # [即将移除][兼容旧专项] 仅转发显式传入的 handle，不申请或释放设备。
                 device_info = await self.emulator.open(
-                    str(game_device_id(self.cur_user_config, device=self.device))
+                    str(game_device_id(self.user_config, device=self.device))
                 )
         except Exception as e:
             logger.opt(exception=True).warning(f"启动模拟器失败: {e}")
@@ -866,7 +867,6 @@ class AutoProxyTask(AutoProxyWorker):
 
             for rule in _push_log.BAAH_PUSH_RULES:
                 pipeline.add_rule(*rule)
-            pipeline.postprocessors.append(_push_log.baah_resolve)
             source = LogSource(path, start_from_end=True, rotated_name=rotated_name)
             source.open()
             self._log_source = source
@@ -897,6 +897,14 @@ class AutoProxyTask(AutoProxyWorker):
         if not self._log_failed:
             try:
                 assert source is not None and pipeline is not None
+                # 宿主先标记主动停止；硬超时时抛出的 CancelledError 不等于主动停止。
+                cancelled = self.stopped_manually and self.cur_user_log.status in {
+                    "未开始监看日志",
+                    "BAAH 正常运行中",
+                }
+                pipeline.postprocessors.append(
+                    partial(_push_log.baah_resolve, cancelled=cancelled)
+                )
 
                 def read():
                     for line in source.read_new():

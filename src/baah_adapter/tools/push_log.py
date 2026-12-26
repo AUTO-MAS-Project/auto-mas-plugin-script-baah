@@ -76,14 +76,16 @@ BAAH_PUSH_RULES: list[tuple[str, str] | tuple[str, str, str, str]] = [
     (rf"执行任务{_TASK_NAME}", rf"$((?:执行任务)({_TASK_NAME}))"),
 ]
 
-## 状态优先级：失败 > 跳过 > 成功
-_STATUS_RANK = {"✅ 成功": 1, "⏭ 跳过": 2, "❌ 失败": 3}
+## 状态优先级：失败 > 取消 > 跳过 > 成功
+_STATUS_RANK = {"✅ 成功": 1, "⏭ 跳过": 2, "⏹ 已取消": 3, "❌ 失败": 4}
 
 
 def baah_resolve(
     results: list[tuple[str, str, float | None]],
+    *,
+    cancelled: bool = False,
 ) -> list[tuple[str, str, float | None]]:
-    """后处理：按任务节点解析最终状态（失败 > 跳过 > 成功）
+    """后处理：按任务节点解析最终状态（失败 > 取消 > 跳过 > 成功）
 
     输入/输出均为 ``(log_type, text, ts)`` 元组（与 log_box ``_PostProcessor``
     契约一致），日志类型与采集时间戳随元组一并保留。规则产出四类标记：裸任务名
@@ -97,7 +99,7 @@ def baah_resolve(
     的任务：
 
     - 运行终止时仍留在栈里的任务都没跑完（运行出错、进程被强杀、日志静默超时），
-      统一标为失败，避免这些被中断的任务按开始标记的默认成功进入报告；
+      除主动取消且未记录运行错误外，标为失败；主动取消只标记仍在执行的任务；
     - 只有栈为空（如「未检测到游戏打开」，一个任务都没进去）时，才把上游给出的
       错误原因本身作为失败节点输出。
     """
@@ -140,8 +142,9 @@ def baah_resolve(
     ## 收尾：栈中剩下的任务没有结束标记，说明运行在其执行途中终止。失败时间用
     ## 整体失败的时刻，未被判定为运行出错（进程被强杀、日志超时）时退回任务开始时刻
     interrupted_ts = error_ts if error_text is not None else 0.0
+    interrupted_status = "⏹ 已取消" if cancelled and error_text is None else "❌ 失败"
     for node, started_at in running:
-        _mark("❌ 失败", node, interrupted_ts or started_at)
+        _mark(interrupted_status, node, interrupted_ts or started_at)
 
     if error_text is not None and not running:
         _mark("❌ 失败", error_text, error_ts)
