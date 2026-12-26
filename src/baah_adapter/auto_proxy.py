@@ -377,6 +377,7 @@ class AutoProxyTask(AutoProxyWorker):
             await self.handle_pre_script_error("启动模拟器失败", e)
             return False
 
+        self.expander.record_opened_device(self)
         self.emulator_adb_address = str(device_info.adb_address or "")
         logger.success(f"模拟器已就绪, ADB 地址: {self.emulator_adb_address}")
         return True
