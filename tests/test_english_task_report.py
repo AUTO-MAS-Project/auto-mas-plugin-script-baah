@@ -187,6 +187,7 @@ async def test_english_top_level_failure_before_task(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("language", ["zh", "en"])
 @pytest.mark.parametrize(
     ("scenario", "cancelled", "completed", "expected"),
     [
@@ -256,53 +257,67 @@ async def test_english_top_level_failure_before_task(
         ("info_only", True, False, ["⏹ 已取消: InCafe"]),
     ],
 )
-async def test_english_postcondition_warning(
-    tmp_path, monkeypatch, scenario, cancelled, completed, expected
+async def test_bilingual_postcondition_warning(
+    tmp_path, monkeypatch, language, scenario, cancelled, completed, expected
 ):
     # Fixed upstream 46f9172 Task.run: warning precedes an attempt to return
     # home. A successful recovery returns without a completion marker. An
     # unsuccessful recovery raises a Chinese exception even in English logs.
     lines = []
+    recovery_error = "任务InCafe执行后条件不成立或超时，且无法正确返回主页，程序退出"
+    post_warning = (
+        "任务InCafe执行后条件不成立或超时"
+        if language == "zh"
+        else "The condition after the task InCafe is not met or timed out"
+    )
+    home_attempt = "尝试返回主页" if language == "zh" else "Try back to homepage"
+    home_success = (
+        "返回主页成功" if language == "zh" else "Successfully returned to the home page"
+    )
+    home_failure = (
+        "返回主页失败" if language == "zh" else "Failed to return to home page"
+    )
+    if language == "zh" and scenario == "recovery_failed":
+        # Chinese overall ERROR already preserves the native exception detail.
+        expected = [expected[0], f"❌ 失败: {recovery_error}"]
     if scenario.startswith("nested"):
-        lines.append(native_line("en", "start", "EnterGame"))
-    lines.append(native_line("en", "start", "InCafe"))
-    post_warning = "The condition after the task InCafe is not met or timed out"
+        lines.append(native_line(language, "start", "EnterGame"))
+    lines.append(native_line(language, "start", "InCafe"))
     if scenario == "info_only":
         lines.append(f"2.5.21 - 03:00 - INFO : {post_warning}\n")
     else:
         lines += [
             f"2.5.21 - 03:00 - WARN : {post_warning}\n",
-            "2.5.21 - 03:00 - INFO : Try back to homepage\n",
+            f"2.5.21 - 03:00 - INFO : {home_attempt}\n",
         ]
         if "recovery_failed" in scenario:
-            lines.append(
-                native_line(
-                    "en",
-                    "error",
-                    "任务InCafe执行后条件不成立或超时，且无法正确返回主页，程序退出",
-                )
-            )
+            lines += [
+                f"2.5.21 - 03:00 - ERROR : {home_failure}\n",
+                native_line(language, "error", recovery_error),
+            ]
         elif scenario != "recovery_cancelled":
-            lines.append(
-                "2.5.21 - 03:00 - INFO : Successfully returned to the home page\n"
-            )
+            lines.append(f"2.5.21 - 03:00 - INFO : {home_success}\n")
             if scenario.startswith("next"):
-                lines.append(native_line("en", "start", "CollectMails"))
+                lines.append(native_line(language, "start", "CollectMails"))
                 # INFO lookalikes must not prematurely end B.
                 lines.append(
-                    "2.5.21 - 03:00 - INFO : The condition after the task CollectMails is not met or timed out\n"
+                    f"2.5.21 - 03:00 - INFO : {post_warning.replace('InCafe', 'CollectMails')}\n"
                 )
                 if scenario == "next_completed":
-                    lines.append(native_line("en", "success", "CollectMails"))
+                    lines.append(native_line(language, "success", "CollectMails"))
             elif scenario == "nested_completed":
-                lines.append(native_line("en", "success", "EnterGame"))
+                lines.append(native_line(language, "success", "EnterGame"))
             elif scenario == "same_task_repeated":
                 lines += [
-                    native_line("en", "start", "InCafe"),
-                    native_line("en", "success", "InCafe"),
+                    native_line(language, "start", "InCafe"),
+                    native_line(language, "success", "InCafe"),
                 ]
     if completed:
-        lines.append("2.5.21 - 03:00 - INFO : All tasks are finished\n")
+        lines.append(
+            "2.5.21 - 03:00 - INFO : 所有任务结束\n"
+            if language == "zh"
+            else "2.5.21 - 03:00 - INFO : All tasks are finished\n"
+        )
     details, report, seen, _ = await collect_report(
         tmp_path,
         monkeypatch,
