@@ -16,7 +16,6 @@ from app.api._config_editors import config_editor_context
 from app.config import ConfigCollection, config_manager
 from app.core import Config, Plugin
 from app.models.config import PluginRecord, PluginRegistryCollection
-from app.models.schema import DeclarativeBlockOut, HostBlockOut, PluginBlockOut
 from app.plugin.calls import CallGate
 from app.plugin.frontend import MountedFrontend
 from app.plugin.http import HttpRegistry
@@ -61,17 +60,35 @@ async def test_native_account_panel_and_editor_blocks(monkeypatch):
 
     gate = CallGate()
     monkeypatch.setitem(Plugin._calls, record.uid, gate)
-    frontend = MountedFrontend.load(
-        PACKAGE, NAME, "BAAH", None, gate, block_pages={"account"}
-    )
+    frontend = MountedFrontend.load(PACKAGE, NAME, "BAAH", None, gate)
     assert frontend is not None
     assert frontend.diagnostics == []
-    assert frontend.block_pages == {"account"}
+    assert [binding.model_dump(exclude_none=True) for binding in frontend.bindings] == [
+        {"surface": "user", "page": "account", "scriptType": "BAAH"},
+        {"surface": "script", "page": "script", "scriptType": "BAAH"},
+        {"surface": "setup", "page": "script", "scriptType": "BAAH"},
+    ]
 
     page_info = frontend.pages["account"]["web"]
     assert page_info.panelApi == 2
-    assert page_info.entry == "account.js"
+    assert page_info.entry is None
     assert page_info.styles == ["account.css"]
+    assert page_info.components["baah_adapter:account"].entry == "account.js"
+    assert [node.use for node in page_info.blueprint] == [
+        "baah_adapter:account",
+        "game-binding",
+        "notify",
+        "webhooks",
+        "config-restore",
+    ]
+    script_info = frontend.pages["script"]["web"]
+    assert script_info.panelApi == 2
+    assert script_info.entry is None
+    assert [node.model_dump(exclude_none=True) for node in script_info.blueprint] == [
+        {"use": "declarative-group", "props": {"groups": ["info"]}},
+        {"use": "game-binding"},
+        {"use": "declarative-group", "props": {"groups": ["script", "run", "updates"]}},
+    ]
 
     app = FastAPI()
     app.include_router(plugin_router)
@@ -96,20 +113,16 @@ async def test_native_account_panel_and_editor_blocks(monkeypatch):
 
         assert (await client.get(f"{root}/account.html")).status_code == 404
 
-    script_uid, _ = await Config.add_script("BAAH")
+    script_uid, script = await Config.add_script("BAAH")
     _, user = await Config.add_user(str(script_uid))
+    assert config_editor_context(script).frontendSurfaces == {
+        "script": frontend.surface_mount(name=NAME, page="script"),
+        "setup": frontend.surface_mount(name=NAME, page="script"),
+    }
     ui = config_editor_context(user)
-    assert ui.blocks == [
-        HostBlockOut(name="config_restore"),
-        PluginBlockOut(
-            pageId="account",
-            fallbackGroups=["info", "data"],
-            mount=frontend.surface_mount(name=NAME, page="account"),
-        ),
-        HostBlockOut(name="game_binding"),
-        DeclarativeBlockOut(groups=["notify"]),
-        HostBlockOut(name="webhooks"),
-    ]
+    assert ui.frontendSurfaces == {
+        "user": frontend.surface_mount(name=NAME, page="account")
+    }
 
 
 def _check_market_metadata(archive):

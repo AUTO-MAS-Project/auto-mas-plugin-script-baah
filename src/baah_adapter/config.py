@@ -10,9 +10,6 @@ from auto_mas_core import Config, Plugin, ScriptEntry, TagItem, UserEntry, ui_vi
 from auto_mas_core.host.config import (
     ConfigCollection,
     ConfigGroup,
-    DeclarativeBlock,
-    HostBlock,
-    PluginBlock,
     UiHintsMap,
     UiVisibility,
     Virtual,
@@ -85,14 +82,6 @@ def _tag_notes(config: Any) -> dict[str, str]:
 
 class BAAHUserConfig(UserEntry):
     "BAAH 账号配置"
-
-    ui_blocks = (
-        HostBlock("config_restore"),
-        PluginBlock("account", fallback_groups=("info", "data")),
-        HostBlock("game_binding"),
-        DeclarativeBlock(("notify",)),
-        HostBlock("webhooks"),
-    )
 
     class DataFields(ConfigGroup):
         last_proxy_date: Annotated[
@@ -232,12 +221,6 @@ class BAAHConfig(ScriptEntry):
         )
 
     updates: UpdateFields = Field(default_factory=UpdateFields)
-
-    ui_blocks = (
-        DeclarativeBlock(("info",)),
-        HostBlock("game_binding"),
-        DeclarativeBlock(("script", "run", "updates")),
-    )
 
     class InfoFields(ScriptEntry.Info):
         name: Annotated[str, legacy(group="Info", name="Name")] = Field(
