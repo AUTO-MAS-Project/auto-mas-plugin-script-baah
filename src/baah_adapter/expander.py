@@ -81,6 +81,7 @@ class BAAHExpander(UserExpander[BAAHConfig]):
         self._install_access = ExitStack()
         self._directory_lock = None
         self._report_entries: dict[str, list[log_box.LogEntry]] = {}
+        self._opened_dispatch_worker: AutoProxyTask | None = None
 
     def can_run_user(self, entry) -> bool:
         return super().can_run_user(entry) and entry.info.remained_day != 0
@@ -125,6 +126,40 @@ class BAAHExpander(UserExpander[BAAHConfig]):
         worker = AutoProxyTask(self, user, config, device=device)
         self._report_entries[user.info.user_id] = worker.push_log
         return worker
+
+    def record_opened_device(self, worker: AutoProxyTask) -> None:
+        """记录本段由 MAS 托管且已成功启动的独立账号设备。"""
+        if (
+            worker.if_manage_config
+            and self._user_game_ticket is not None
+            and worker.device is self._user_device
+        ):
+            self._opened_dispatch_worker = worker
+
+    async def _close_opened_dispatch_device(self) -> None:
+        worker, self._opened_dispatch_worker = self._opened_dispatch_worker, None
+        if (
+            worker is not None
+            and self._user_game_ticket is not None
+            and worker.device is self._user_device
+        ):
+            # 此时独立设备仍由当前段占用，使用原 worker 的 handle 及票据。
+            # 不能通过 self.emulator（账号结束后可能指向托管级设备）关闭。
+            await close_emulator(worker)
+
+    async def _release_dispatch_device(self) -> None:
+        """新宿主在连续同设备账号段结束时归还设备。"""
+        try:
+            await self._close_opened_dispatch_device()
+        finally:
+            await super()._release_dispatch_device()
+
+    async def _release_user_resources(self) -> None:
+        """声明的 dev6 SDK 在单个账号结束时归还设备。"""
+        try:
+            await self._close_opened_dispatch_device()
+        finally:
+            await super()._release_user_resources()
 
     async def _prepare_script_update(self) -> None:
         root = self.script_config.script.baah_path.parent
