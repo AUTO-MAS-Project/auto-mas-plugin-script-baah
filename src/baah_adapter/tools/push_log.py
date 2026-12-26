@@ -37,7 +37,7 @@ BAAH 没有单任务失败日志：任务内抛出异常会直接终止整个运
 输出一行 ``运行出错: <原因>``，因此这里只采集这个整体失败信号，再由
 ``baah_resolve`` 把失败归属到终止时仍在执行的任务上。
 
-实测日志文案为中文，规则按中文文本匹配；上游若改动这些日志文案，规则需同步
+中文、英文任务日志均按 BAAH 原文匹配；英文规则校验原生日志级别和整行，避免将 INFO 转述当作错误。上游若改动这些日志文案，规则需同步
 核对。
 """
 
@@ -48,6 +48,8 @@ from auto_mas_core.host.utils import LOG_TYPE_NORMAL
 ## BAAH 的任务目录名由字母、数字与下划线组成，用它把任务名从整行里切出来。
 ## 只截取任务名本身，整行中排在它后面的其它文本不会被带进节点名
 _TASK_NAME = r"[A-Za-z0-9_]+"
+# BAAH log_utils.format_msg：版本号可能带预发布后缀，之后是分:秒和级别。
+_LOG_PREFIX = r"^\S+ - \d{2}:\d{2} - "
 
 ## 整体运行失败的标记文本：与节点标记分开表示，由 baah_resolve 决定归属到
 ## 哪个任务节点，或在没有任务在执行时直接作为节点输出
@@ -58,6 +60,30 @@ _ERROR_MARK = "❌ 运行出错: "
 ## （真实日志中的「运行出错: 任务InCafe执行后条件不成立或超时，且无法正确
 ## 返回主页，程序退出」），排在任务规则之后会被任务正则当成普通节点行吞掉
 BAAH_PUSH_RULES: list[tuple[str, str] | tuple[str, str, str, str]] = [
+    # BAAH 2.5.21 的英文日志（Task.run / 顶层异常），错误规则优先。
+    # 未知异常原文可能含账号、令牌等，不把它加入新增的英文推送规则。
+    (
+        rf"{_LOG_PREFIX}ERROR : Error occurred: New version detected, auto update is not enabled, please update manually$",
+        rf'"{_ERROR_MARK}检测到新版本，未开启游戏包体更新，请手动更新"',
+    ),
+    (
+        rf"{_LOG_PREFIX}ERROR : Error occurred: .+$",
+        rf'"{_ERROR_MARK}BAAH 运行出错（详见运行日志）"',
+    ),
+    (
+        rf"{_LOG_PREFIX}WARN : The condition before the task {_TASK_NAME} is not met or timed out, skip this task$",
+        rf'"⏭ 跳过: " + $((?:The condition before the task )({_TASK_NAME})(?: is not met or timed out, skip this task)$)',
+        LOG_TYPE_NORMAL,
+        "baah.task_not_ready",
+    ),
+    (
+        rf"{_LOG_PREFIX}INFO : Task {_TASK_NAME} execution completed$",
+        rf'"✅ 成功: " + $((?:Task )({_TASK_NAME})(?: execution completed)$)',
+    ),
+    (
+        rf"{_LOG_PREFIX}INFO : Run task {_TASK_NAME}$",
+        rf"$((?:Run task )({_TASK_NAME})$)",
+    ),
     # ── 整体运行失败（顶层异常，本次运行在执行某个任务的中途终止）──
     (r"运行出错: (.+)", rf'"{_ERROR_MARK}" + $((?:运行出错: )(.+))'),
     # ── 任务跳过（执行条件不成立或超时）──
