@@ -14,6 +14,7 @@ from baah_adapter.config import BAAHConfig, BAAHUserConfig
 from baah_adapter.expander import BAAHExpander
 
 UPDATE = "检测到新版本，未开启游戏包体更新，请手动更新"
+UPDATE_EN = "New version detected, auto update is not enabled, please update manually"
 
 
 @pytest.mark.asyncio
@@ -34,6 +35,34 @@ UPDATE = "检测到新版本，未开启游戏包体更新，请手动更新"
             [
                 f"2.5.16 - 03:00 - INFO : 上一次运行出错: {UPDATE}\n",
                 "2.5.16 - 03:01 - ERROR : 运行出错: 超时\n",
+            ],
+            2,
+            "BAAH 运行出错",
+        ),
+        (
+            [f"2.5.20 - 03:00 - ERROR : Error occurred: {UPDATE_EN}\n"],
+            1,
+            f"BAAH 运行出错：{UPDATE}",
+        ),
+        (
+            [
+                "2.5.20 - 03:00 - ERROR : Error occurred: temporary failure token=secret\n"
+            ],
+            2,
+            "BAAH 运行出错",
+        ),
+        (
+            [
+                f"2.5.20 - 03:00 - INFO : Previous Error occurred: {UPDATE_EN}\n",
+                "2.5.20 - 03:01 - ERROR : Error occurred: temporary failure\n",
+            ],
+            2,
+            "BAAH 运行出错",
+        ),
+        (
+            [
+                f"2.5.20 - 03:00 - ERROR : Error occurred: {UPDATE_EN}\n",
+                "2.5.20 - 03:01 - ERROR : Error occurred: temporary failure\n",
             ],
             2,
             "BAAH 运行出错",
