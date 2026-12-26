@@ -184,3 +184,142 @@ async def test_english_top_level_failure_before_task(
     assert details == [expected]
     assert expected in report.result
     assert seen == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("scenario", "cancelled", "completed", "expected"),
+    [
+        (
+            "next_cancelled",
+            True,
+            False,
+            [
+                "❌ 失败: InCafe（后置条件不成立或超时）",
+                "⏹ 已取消: CollectMails",
+            ],
+        ),
+        (
+            "next_completed",
+            False,
+            True,
+            [
+                "❌ 失败: InCafe（后置条件不成立或超时）",
+                "✅ 成功: CollectMails",
+            ],
+        ),
+        (
+            "last_completed",
+            False,
+            True,
+            ["❌ 失败: InCafe（后置条件不成立或超时）"],
+        ),
+        (
+            "recovery_failed",
+            False,
+            False,
+            [
+                "❌ 失败: InCafe（后置条件不成立或超时）",
+                "❌ 失败: BAAH 运行出错（详见运行日志）",
+            ],
+        ),
+        (
+            "recovery_cancelled",
+            True,
+            False,
+            ["❌ 失败: InCafe（后置条件不成立或超时）"],
+        ),
+        (
+            "nested_completed",
+            False,
+            True,
+            [
+                "❌ 失败: InCafe（后置条件不成立或超时）",
+                "✅ 成功: EnterGame",
+            ],
+        ),
+        (
+            "nested_recovery_failed",
+            False,
+            False,
+            [
+                "❌ 失败: InCafe（后置条件不成立或超时）",
+                "❌ 失败: EnterGame",
+            ],
+        ),
+        (
+            "same_task_repeated",
+            False,
+            True,
+            ["❌ 失败: InCafe（后置条件不成立或超时）"],
+        ),
+        ("info_only", True, False, ["⏹ 已取消: InCafe"]),
+    ],
+)
+async def test_english_postcondition_warning(
+    tmp_path, monkeypatch, scenario, cancelled, completed, expected
+):
+    # Fixed upstream 46f9172 Task.run: warning precedes an attempt to return
+    # home. A successful recovery returns without a completion marker. An
+    # unsuccessful recovery raises a Chinese exception even in English logs.
+    lines = []
+    if scenario.startswith("nested"):
+        lines.append(native_line("en", "start", "EnterGame"))
+    lines.append(native_line("en", "start", "InCafe"))
+    post_warning = "The condition after the task InCafe is not met or timed out"
+    if scenario == "info_only":
+        lines.append(f"2.5.21 - 03:00 - INFO : {post_warning}\n")
+    else:
+        lines += [
+            f"2.5.21 - 03:00 - WARN : {post_warning}\n",
+            "2.5.21 - 03:00 - INFO : Try back to homepage\n",
+        ]
+        if "recovery_failed" in scenario:
+            lines.append(
+                native_line(
+                    "en",
+                    "error",
+                    "任务InCafe执行后条件不成立或超时，且无法正确返回主页，程序退出",
+                )
+            )
+        elif scenario != "recovery_cancelled":
+            lines.append(
+                "2.5.21 - 03:00 - INFO : Successfully returned to the home page\n"
+            )
+            if scenario.startswith("next"):
+                lines.append(native_line("en", "start", "CollectMails"))
+                # INFO lookalikes must not prematurely end B.
+                lines.append(
+                    "2.5.21 - 03:00 - INFO : The condition after the task CollectMails is not met or timed out\n"
+                )
+                if scenario == "next_completed":
+                    lines.append(native_line("en", "success", "CollectMails"))
+            elif scenario == "nested_completed":
+                lines.append(native_line("en", "success", "EnterGame"))
+            elif scenario == "same_task_repeated":
+                lines += [
+                    native_line("en", "start", "InCafe"),
+                    native_line("en", "success", "InCafe"),
+                ]
+    if completed:
+        lines.append("2.5.21 - 03:00 - INFO : All tasks are finished\n")
+    details, report, seen, _ = await collect_report(
+        tmp_path,
+        monkeypatch,
+        lines,
+        cancelled=cancelled,
+        attempt_status=(
+            "Success!"
+            if completed
+            else "BAAH 正常运行中"
+            if cancelled
+            else "BAAH 运行出错"
+        ),
+    )
+    assert details == expected
+    for item in expected:
+        status, node = item.split(": ", 1)
+        assert status in report.result and node in report.result
+    assert report.completed_count == int(completed)
+    assert report.uncompleted_count == int(not completed)
+    assert seen == []
