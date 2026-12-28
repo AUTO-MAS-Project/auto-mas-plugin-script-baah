@@ -74,7 +74,7 @@ async def test_native_account_panel_and_editor_blocks(monkeypatch):
     assert page_info.entry is None
     assert page_info.styles == ["account.css"]
     assert page_info.components["baah_adapter:account"].entry == "account.js"
-    assert [node.use for node in page_info.blueprint] == [
+    assert [node.use for node in page_info.layout] == [
         "baah_adapter:account",
         "game-binding",
         "notify",
@@ -84,7 +84,7 @@ async def test_native_account_panel_and_editor_blocks(monkeypatch):
     script_info = frontend.pages["script"]["web"]
     assert script_info.panelApi == 2
     assert script_info.entry is None
-    assert [node.model_dump(exclude_none=True) for node in script_info.blueprint] == [
+    assert [node.model_dump(exclude_none=True) for node in script_info.layout] == [
         {"use": "declarative-group", "props": {"groups": ["info"]}},
         {"use": "game-binding"},
         {"use": "declarative-group", "props": {"groups": ["script", "run", "updates"]}},
