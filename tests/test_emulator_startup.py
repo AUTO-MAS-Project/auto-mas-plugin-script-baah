@@ -11,7 +11,18 @@ from baah_adapter.expander import BAAHExpander
 
 
 @pytest.mark.asyncio
-async def test_start_uses_the_device_passed_to_the_worker(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("independent", "managed", "open_success", "expected_record"),
+    [
+        (True, True, True, True),
+        (False, True, True, False),
+        (True, False, True, False),
+        (True, True, False, False),
+    ],
+)
+async def test_start_uses_the_device_passed_to_the_worker(
+    tmp_path, monkeypatch, independent, managed, open_success, expected_record
+):
     root = TaskItem()
     await root.activate()
     script_id = root.scripts.add(
@@ -30,17 +41,26 @@ async def test_start_uses_the_device_passed_to_the_worker(tmp_path, monkeypatch)
     await config.activate()
     await account.activate()
     device = SimpleNamespace(device_uid=uuid4())
-    worker = BAAHExpander(script, config).build_worker(
-        script.users[user_id], account, device=device
-    )
+    expander = BAAHExpander(script, config, device=None if independent else device)
+    expander._user_device = device
+    if independent:
+        expander._user_game_ticket = object()
+    worker = expander.build_worker(script.users[user_id], account, device=device)
+    worker.if_manage_config = managed
     emulator = SimpleNamespace(
         open=AsyncMock(return_value=SimpleNamespace(adb_address="127.0.0.1:5555"))
     )
+    if not open_success:
+        emulator.open.side_effect = RuntimeError("fixture open failed")
     monkeypatch.setattr(AutoProxyTask, "emulator", property(lambda _: emulator))
     failure = AsyncMock()
     monkeypatch.setattr(worker, "handle_pre_script_error", failure)
 
-    assert await worker._ensure_emulator_online()
+    assert await worker._ensure_emulator_online() is open_success
     emulator.open.assert_awaited_once_with(str(device.device_uid))
-    assert worker.emulator_adb_address == "127.0.0.1:5555"
-    failure.assert_not_awaited()
+    if open_success:
+        assert worker.emulator_adb_address == "127.0.0.1:5555"
+        failure.assert_not_awaited()
+    else:
+        failure.assert_awaited_once()
+    assert (expander._opened_dispatch_worker is worker) is expected_record
