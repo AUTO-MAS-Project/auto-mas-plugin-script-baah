@@ -118,6 +118,86 @@ def test_quest_interruption_preserves_difficulty(push_log):
     ]
 
 
+@pytest.mark.parametrize(
+    ("tail", "cancelled", "expected"),
+    [
+        ([], True, []),
+        ([("normal", "InShop", 3)], True, [("normal", "⏹ 已取消: 商店", 3)]),
+        (
+            [("normal", "InShop", 3), ("normal", "✅ 成功: InShop", 4)],
+            False,
+            [("normal", "✅ 成功: 商店", 4)],
+        ),
+        (
+            [("normal", "⏭ 跳过: InShop", 3), ("normal", "❌ 运行出错: 超时", 4)],
+            False,
+            [("normal", "⏭ 跳过: 商店", 3), ("normal", "❌ 失败: 超时", 4)],
+        ),
+    ],
+)
+def test_postcondition_failure_closes_top_level(push_log, tail, cancelled, expected):
+    results = [
+        ("normal", "InCafe", 1),
+        ("normal", "❌ 后置条件不成立或超时: InCafe", 2),
+    ]
+    assert push_log.baah_resolve(results + tail, cancelled=cancelled) == [
+        ("normal", "❌ 失败: 咖啡馆（后置条件不成立或超时）", 2),
+        *expected,
+    ]
+
+
+def test_postcondition_failure_survives_successful_retry(push_log):
+    assert push_log.baah_resolve(
+        [
+            ("normal", "InCafe", 1),
+            ("normal", "❌ 后置条件不成立或超时: InCafe", 2),
+            ("normal", "✅ 成功: InShop", 3),
+            ("normal", "InCafe", 4),
+            ("normal", "✅ 成功: InCafe", 5),
+        ]
+    ) == [
+        ("normal", "✅ 成功: 商店", 3),
+        ("normal", "❌ 失败: 咖啡馆（后置条件不成立或超时）", 2),
+    ]
+
+
+def test_quest_postcondition_failure_closes_unfinished_child(push_log):
+    assert push_log.baah_resolve(
+        [
+            ("normal", "InQuest", 1),
+            ("normal", "HardQuest", 2),
+            ("normal", "❌ 后置条件不成立或超时: InQuest", 3),
+            ("normal", "⏭ 跳过: InCafe", 4),
+        ]
+    ) == [
+        ("normal", "❌ 失败: 关卡扫荡（困难关）（后置条件不成立或超时）", 3),
+        ("normal", "⏭ 跳过: 咖啡馆", 4),
+    ]
+
+
+def test_nested_postcondition_failure_uses_parent_outcome(push_log):
+    results = [
+        ("normal", "InQuest", 1),
+        ("normal", "HardQuest", 2),
+        ("normal", "❌ 后置条件不成立或超时: HardQuest", 3),
+    ]
+    assert push_log.baah_resolve(results + [("normal", "✅ 成功: InQuest", 4)]) == [
+        ("normal", "✅ 成功: 关卡扫荡（困难关）", 4)
+    ]
+    assert push_log.baah_resolve(
+        results + [("normal", "❌ 运行出错: 无法返回主页", 4)]
+    ) == [("normal", "❌ 失败: 关卡扫荡（困难关）", 4)]
+
+
+def test_orphan_postcondition_failure_merges_recovery_error(push_log):
+    assert push_log.baah_resolve(
+        [
+            ("normal", "❌ 后置条件不成立或超时: InCafe", 1),
+            ("normal", "❌ 运行出错: 无法返回主页", None),
+        ]
+    ) == [("normal", "❌ 失败: 咖啡馆（后置条件不成立或超时）", 1)]
+
+
 def test_timestamped_lines_across_midnight(push_log):
     start = datetime(2026, 12, 28, 23, 59, 15, 500000).astimezone()
     lines = [
@@ -165,12 +245,38 @@ def test_first_timestamp_in_previous_hour(push_log):
     ]
 
 
+def test_out_of_order_lines_around_hour_do_not_shift_following_entries(push_log):
+    start = datetime(2026, 12, 28, 8)
+    lines = [
+        f"2.5.21 - {stamp} - INFO : 执行任务InCafe"
+        for stamp in ("00:00", "59:59", "00:01", "00:05")
+    ]
+    assert [ts for _, ts in push_log.iter_timestamped_lines(lines, start)] == [
+        start.timestamp() + offset for offset in (0, -1, 1, 5)
+    ]
+
+
+def test_long_silence_does_not_move_back_an_hour(push_log):
+    start = datetime(2026, 12, 28, 8, 5)
+    lines = [
+        "2.5.21 - 05:00 - INFO : 执行任务InCafe",
+        "2.5.21 - 40:00 - INFO : 任务InCafe执行结束",
+    ]
+    assert list(push_log.iter_timestamped_lines(lines, start)) == [
+        (lines[0], start.timestamp()),
+        (lines[1], datetime(2026, 12, 28, 8, 40).timestamp()),
+    ]
+
+
 def test_format_statistics_details(push_log):
     ts = datetime(2026, 12, 28, 7, 38, 15).timestamp()
     entries = [
         SimpleNamespace(text="✅ 成功: 登录游戏", timestamp=ts),
         SimpleNamespace(text="⏭ 跳过: 战术大赛", timestamp=ts + 60),
         SimpleNamespace(text="❌ 失败: 学园交流会", timestamp=ts + 180),
+        SimpleNamespace(
+            text="❌ 失败: 咖啡馆（后置条件不成立或超时）", timestamp=ts + 180
+        ),
         SimpleNamespace(text="⏹ 已取消: 活动关卡", timestamp=ts + 240),
         SimpleNamespace(text="⚠️ 节点采集失败", timestamp=ts + 300),
         SimpleNamespace(text="❌ 失败: 原因: 超时", timestamp=None),
@@ -180,6 +286,7 @@ def test_format_statistics_details(push_log):
         "07:38 -  成功：登录游戏\n"
         "07:39 -  跳过：战术大赛\n"
         "07:41 -  失败：学园交流会\n"
+        "07:41 -  失败：咖啡馆（后置条件不成立或超时）\n"
         "07:42 -  已取消：活动关卡\n"
         "07:43 -  ⚠️ 节点采集失败\n"
         "失败：原因: 超时\n"

@@ -15,10 +15,114 @@ from auto_mas_core.host.models_task import (
     TaskUserItem,
 )
 from auto_mas_core.host.task_run_flow import observe_run
+from auto_mas_core.host.utils import log_box
 
 from baah_adapter import auto_proxy
 from baah_adapter.config import BAAHConfig, BAAHUserConfig
 from baah_adapter.expander import BAAHExpander
+from baah_adapter.tools import push_log
+
+
+@pytest.fixture
+def pipeline():
+    pipeline = log_box.LogPipeline()
+    for rule in push_log.BAAH_PUSH_RULES:
+        pipeline.add_rule(*rule)
+    pipeline.postprocessors.append(push_log.baah_resolve)
+    return pipeline
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        [
+            "INFO : 执行任务InCafe",
+            "WARN : 任务InCafe执行后条件不成立或超时",
+            "WARN : 任务InContest执行前条件不成立或超时，跳过此任务",
+            "INFO : 执行任务InShop",
+            "INFO : 任务InShop执行后条件不成立或超时",
+            "INFO : 执行任务NormalItems",
+            "WARN : 任务NormalItems执行后条件不成立或超时",
+            "INFO : 任务InShop执行结束",
+        ],
+        [
+            "INFO : Run task InCafe",
+            "WARN : The condition after the task InCafe is not met or timed out",
+            "WARN : The condition before the task InContest is not met or timed out, skip this task",
+            "INFO : Run task InShop",
+            "INFO : The condition after the task InShop is not met or timed out",
+            "INFO : Run task NormalItems",
+            "WARN : The condition after the task NormalItems is not met or timed out",
+            "INFO : Task InShop execution completed",
+        ],
+    ],
+    ids=["zh", "en"],
+)
+def test_postcondition_recovery_allows_following_tasks(pipeline, lines):
+    for ts, line in enumerate(lines):
+        pipeline.feed(f"2.5.21 - 41:00 - {line}", timestamp=ts)
+    assert [(entry.text, entry.timestamp) for entry in pipeline.finish()] == [
+        ("❌ 失败: 咖啡馆（后置条件不成立或超时）", 1),
+        ("⏭ 跳过: 战术大赛", 2),
+        ("✅ 成功: 商店", 7),
+    ]
+    assert pipeline.matched_keys == ["baah.task_not_ready"]
+
+
+@pytest.mark.parametrize(
+    ("start", "warning", "error"),
+    [
+        ("执行任务InCafe", "任务InCafe执行后条件不成立或超时", "运行出错"),
+        (
+            "Run task InCafe",
+            "The condition after the task InCafe is not met or timed out",
+            "Error occurred",
+        ),
+    ],
+)
+def test_postcondition_recovery_failure_is_reported_once(
+    pipeline, start, warning, error
+):
+    pipeline.feed(f"2.5.21 - 41:00 - INFO : {start}", timestamp=1)
+    pipeline.feed(f"2.5.21 - 41:01 - WARN : {warning}", timestamp=2)
+    pipeline.feed(
+        f"2.5.21 - 41:02 - ERROR : {error}: 任务InCafe执行后条件不成立或超时，且无法正确返回主页，程序退出",
+        timestamp=3,
+    )
+    assert [(entry.text, entry.timestamp) for entry in pipeline.finish()] == [
+        ("❌ 失败: 咖啡馆（后置条件不成立或超时）", 3)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("reason", "expected"),
+    [
+        (
+            "New version detected, auto update is not enabled, please update manually",
+            "检测到新版本，未开启游戏包体更新，请手动更新",
+        ),
+        ("temporary failure token=secret", "BAAH 运行出错（详见运行日志）"),
+        ("运行出错: token=secret", "BAAH 运行出错（详见运行日志）"),
+    ],
+)
+def test_english_error_only_exposes_manual_update(pipeline, reason, expected):
+    pipeline.feed(f"2.5.21 - 41:00 - ERROR : Error occurred: {reason}")
+    assert [entry.text for entry in pipeline.finish()] == [f"❌ 失败: {expected}"]
+
+
+def test_english_rules_ignore_quoted_or_incomplete_lines(pipeline):
+    for line in [
+        "INFO : Run task InCafe",
+        "2.5.21 - 41:00 - INFO : Error occurred: temporary failure",
+        "2.5.21 - 41:01 - INFO : Run task InShop later",
+        "2.5.21 - 41:02 - WARN : Task InCafe execution completed",
+        "2.5.21 - 41:03 - INFO : The condition before the task InCafe is not met or timed out, skip this task",
+        "2.5.21 - 41:04 - WARN : The condition after the task InCafe is not met or timed out, retry",
+        "2.5.21 - 41:05 - WARN : 任务InCafe执行后条件不成立或超时，重试",
+    ]:
+        pipeline.feed(line)
+    assert pipeline.finish() == []
+    assert pipeline.matched_keys == []
 
 
 async def _build_proxy(tmp_path):

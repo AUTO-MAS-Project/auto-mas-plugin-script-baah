@@ -9,9 +9,9 @@
 #   the License, or (at your option) any later version.
 
 #   AUTO-MAS is distributed in the hope that it will be useful,
-#   but WITHOUT ANY WARRANTY; without even the implied warranty of
-#   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-#   GNU Affero General Public License for more details.
+#   but WITHOUT ANY WARRANTY; without even the implied warranty
+#   of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See
+#   the GNU Affero General Public License for more details.
 
 #   You should have received a copy of the GNU Affero General Public License
 #   along with AUTO-MAS. If not, see <https://www.gnu.org/licenses/>.
@@ -23,22 +23,12 @@
 BAAH 专项作为 log_box 的一个实例：本模块只提供参数（规则与后置处理器），
 文本内核只匹配规则和执行处理器；读取、账号归属和交付由专项负责。
 
-匹配与提取都作用于日志原文。任务节点由三类行刻画（依据 BAAH 2.4.13 的真实
-运行日志），按原始任务名解析状态。报告只显示顶层功能的中文名称，嵌套子任务
-及其条件跳过都归入所属功能，未知名称保留原文。
+从中英文原始日志提取任务开始、正常结束、前置条件跳过、后置条件失败和整体
+运行错误。报告按顶层功能汇总，未知任务保留原名。英文异常只翻译手动更新提示，
+其余统一提示查看运行日志，避免转发异常中的敏感信息。
 
-规则说明：
-
-- ``执行任务<任务名>``：任务开始执行，作为开始标记
-- ``任务<任务名>执行结束``：任务正常结束，明确成功
-- ``任务<任务名>执行前条件不成立或超时，跳过此任务``：执行条件不成立，任务被跳过
-
-BAAH 没有单任务失败日志：任务内抛出异常会直接终止整个运行，由顶层异常处理
-输出一行 ``运行出错: <原因>``，因此这里只采集这个整体失败信号，再由
-``baah_resolve`` 把失败归属到终止时仍在执行的顶层功能上。
-
-实测日志文案为中文，规则按中文文本匹配；上游若改动这些日志文案，规则需同步
-核对。
+后置条件失败时 BAAH 会尝试返回主页，无论能否恢复都不会输出该任务的结束行。
+因此用后置条件警告结束对应任务，避免后续功能被误判为它的子任务。
 """
 
 from __future__ import annotations
@@ -123,6 +113,8 @@ BAAH_TASK_NAME_MAP: dict[str, str] = {
 ## BAAH 的任务目录名由字母、数字与下划线组成，用它把任务名从整行里切出来。
 ## 只截取任务名本身，整行中排在它后面的其它文本不会被带进节点名
 _TASK_NAME = r"[A-Za-z0-9_]+"
+_LOG_PREFIX = r"^\S+ - \d{2}:\d{2} - "
+_POSTCONDITION_MARK = "❌ 后置条件不成立或超时"
 
 ## 整体运行失败的标记文本：与节点标记分开表示，由 baah_resolve 决定归属到
 ## 哪个任务节点，或在没有任务在执行时直接作为节点输出
@@ -133,9 +125,32 @@ _ERROR_MARK = "❌ 运行出错: "
 ## （真实日志中的「运行出错: 任务InCafe执行后条件不成立或超时，且无法正确
 ## 返回主页，程序退出」），排在任务规则之后会被任务正则当成普通节点行吞掉
 BAAH_PUSH_RULES: list[tuple[str, str] | tuple[str, str, str, str]] = [
-    # ── 整体运行失败（顶层异常，本次运行在执行某个任务的中途终止）──
+    # 英文错误可能包含中文异常原文，先按英文错误行处理。
+    (
+        rf"{_LOG_PREFIX}ERROR : Error occurred: New version detected, auto update is not enabled, please update manually$",
+        f'"{_ERROR_MARK}检测到新版本，未开启游戏包体更新，请手动更新"',
+    ),
+    (
+        rf"{_LOG_PREFIX}ERROR : Error occurred: .+$",
+        f'"{_ERROR_MARK}BAAH 运行出错（详见运行日志）"',
+    ),
     (r"运行出错: (.+)", rf'"{_ERROR_MARK}" + $((?:运行出错: )(.+))'),
+    # ── 后置条件失败 ──
+    (
+        rf"{_LOG_PREFIX}WARN : 任务{_TASK_NAME}执行后条件不成立或超时$",
+        rf'"{_POSTCONDITION_MARK}: " + $((?:任务)({_TASK_NAME})(?:执行后条件不成立或超时))',
+    ),
+    (
+        rf"{_LOG_PREFIX}WARN : The condition after the task {_TASK_NAME} is not met or timed out$",
+        rf'"{_POSTCONDITION_MARK}: " + $((?:after the task )({_TASK_NAME}))',
+    ),
     # ── 任务跳过（执行条件不成立或超时）──
+    (
+        rf"{_LOG_PREFIX}WARN : The condition before the task {_TASK_NAME} is not met or timed out, skip this task$",
+        rf'"⏭ 跳过: " + $((?:before the task )({_TASK_NAME}))',
+        LOG_TYPE_NORMAL,
+        "baah.task_not_ready",
+    ),
     (
         rf"任务{_TASK_NAME}执行前条件不成立或超时",
         rf'"⏭ 跳过: " + $((?:任务)({_TASK_NAME})(?:执行前条件不成立或超时))',
@@ -144,10 +159,18 @@ BAAH_PUSH_RULES: list[tuple[str, str] | tuple[str, str, str, str]] = [
     ),
     # ── 任务正常结束 ──
     (
+        rf"{_LOG_PREFIX}INFO : Task {_TASK_NAME} execution completed$",
+        rf'"✅ 成功: " + $((?:Task )({_TASK_NAME}))',
+    ),
+    (
         rf"任务{_TASK_NAME}执行结束",
         rf'"✅ 成功: " + $((?:任务)({_TASK_NAME})(?:执行结束))',
     ),
     # ── 任务开始（裸任务名 = 开始标记，最终状态由 baah_resolve 解析）──
+    (
+        rf"{_LOG_PREFIX}INFO : Run task {_TASK_NAME}$",
+        rf"$((?:Run task )({_TASK_NAME}))",
+    ),
     (rf"执行任务{_TASK_NAME}", rf"$((?:执行任务)({_TASK_NAME}))"),
 ]
 
@@ -159,7 +182,7 @@ _LINE_TIME_RE = re.compile(r"^\S+ - (\d{2}):(\d{2}) - ")
 def iter_timestamped_lines(
     lines: Iterable[str], log_start_time: datetime
 ) -> Iterator[tuple[str, float]]:
-    """首条分秒取离采集起点最近的小时，后续仅在倒退超过半小时时跨整点。"""
+    """首条取离采集起点最近的小时，后续允许整点附近十分钟内的日志乱序。"""
     hour = log_start_time.replace(minute=0, second=0, microsecond=0)
     prev_sec = log_start_time.minute * 60 + log_start_time.second
     first = True
@@ -173,7 +196,7 @@ def iter_timestamped_lines(
         delta = line_sec - prev_sec
         if delta < -1800:
             hour += timedelta(hours=1)
-        elif first and delta > 1800:
+        elif delta > (1800 if first else 3000):
             hour -= timedelta(hours=1)
         first = False
         prev_sec = line_sec
@@ -203,14 +226,14 @@ def baah_resolve(
     """按顶层功能汇总最终状态（失败 > 取消 > 跳过 > 成功）。
 
     输入/输出均为 ``(log_type, text, ts)`` 元组（与 log_box ``_PostProcessor``
-    契约一致），日志类型与采集时间戳随元组一并保留。规则产出四类标记：裸任务名
-    （任务开始）、``✅ 成功: 任务名``、``⏭ 跳过: 任务名`` 与整体失败
-    标记 ``❌ 运行出错: 原因``。同一功能多次执行时，按最后出现的顺序排列，
-    保留最高优先级状态及其最后一次时间戳。
+    契约一致）。同一功能多次执行时，按最后出现的顺序排列，保留最高优先级
+    状态及其最后一次时间戳。
 
     用栈跟踪嵌套任务，在顶层功能结束、跳过或中断时记录结果。外层结束时一并
     移除其子任务。InQuest 按实际进入的普通关或困难关分别汇总。
-    运行中断时只将栈底功能标为失败或已取消，栈为空时直接报告错误原因。
+    后置条件失败与正常结束一样出栈。子任务恢复后由外层结果决定状态，顶层
+    失败则立即记录原因，紧随的返回主页错误归入同一节点。其他运行错误归入
+    尚未结束的顶层功能，栈为空时直接报告错误原因。
     """
     order: list[str] = []
     states: dict[str, tuple[int, str]] = {}
@@ -218,24 +241,34 @@ def baah_resolve(
     ## 「已开始、未结束」的任务栈，元素为 (任务名, 开始时间戳)
     running: list[tuple[str, float | None]] = []
     top_key = ""
+    post_failed_key: str | None = None
     error_text: str | None = None
     error_ts: float | None = 0.0
 
     def _mark(status: str, node: str, ts: float | None) -> None:
+        name = BAAH_TASK_NAME_MAP.get(node, node)
+        if status == _POSTCONDITION_MARK:
+            status = "❌ 失败"
+            name += "（后置条件不成立或超时）"
         rank = _STATUS_RANK[status]
         if node in states:
             order.remove(node)  # 移至末尾：保留最后一次出现顺序
         order.append(node)
         if rank >= states.get(node, (0, ""))[0]:
-            states[node] = (rank, status)
+            states[node] = (rank, f"{status}: {name}")
             ts_of[node] = ts
 
     for _, text, ts in results:
         if text.startswith(_ERROR_MARK):
+            if post_failed_key is not None:
+                if ts is not None:
+                    ts_of[post_failed_key] = ts
+                continue
             error_text = text[len(_ERROR_MARK) :]
             error_ts = ts
             continue
-        matched = re.match(r"^(✅ 成功|⏭ 跳过): (.*)$", text)
+        post_failed_key = None
+        matched = re.match(rf"^(✅ 成功|⏭ 跳过|{_POSTCONDITION_MARK}): (.*)$", text)
         if matched is None:
             if not running:
                 top_key = text
@@ -245,15 +278,19 @@ def baah_resolve(
             continue
 
         status, node = matched.groups()
-        if not running:
-            _mark(status, node, ts)
-        elif status == "✅ 成功":
+        if running:
+            if status == "⏭ 跳过":
+                continue
             for index in range(len(running) - 1, -1, -1):
                 if running[index][0] == node:
                     del running[index:]
                     break
-            if not running:
-                _mark(status, top_key, ts)
+            if running:
+                continue
+            node = top_key
+        _mark(status, node, ts)
+        if status == _POSTCONDITION_MARK:
+            post_failed_key = node
 
     if running:
         _, started_at = running[0]
@@ -264,13 +301,4 @@ def baah_resolve(
     elif error_text is not None:
         _mark("❌ 失败", error_text, error_ts)
 
-    ## 规则均为二元组，经文本管线 add_rule 后 log_type 恒为 LOG_TYPE_NORMAL；
-    ## 节点级失败由文本「❌ 失败:」体现，不依赖逐条类型过滤，故直接输出普通
-    return [
-        (
-            LOG_TYPE_NORMAL,
-            f"{states[node][1]}: {BAAH_TASK_NAME_MAP.get(node, node)}",
-            ts_of[node],
-        )
-        for node in order
-    ]
+    return [(LOG_TYPE_NORMAL, states[node][1], ts_of[node]) for node in order]
