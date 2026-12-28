@@ -306,6 +306,9 @@ class AutoProxyTask(AutoProxyWorker):
 
         self.check_result = await self._check_installation()
         if self.check_result != "Pass":
+            await self.expander.record_user_state(
+                self.user_info, status="异常", reason=self.check_result
+            )
             logger.warning(f"未通过配置检查: {self.check_result}")
             await Publisher.send(
                 id=self.task_info.task_id,
