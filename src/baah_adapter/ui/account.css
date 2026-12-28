@@ -1,45 +1,4 @@
-.baah-account-panel .baah-account-alert {
-  margin-bottom: 16px;
-}
+@scope (.mas-plugin-root[data-plugin-id="baah_adapter"]) {
+.config-form{display:grid;gap:16px}.line{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-block:12px}.grow{flex:1 1 auto;min-width:0;overflow-wrap:anywhere}.line .ant-select.grow{min-width:155px}.columns,.schools,.grid{display:grid;gap:8px 16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,335px),1fr))}.schools{grid-template-columns:repeat(auto-fit,minmax(192px,1fr))}.grid{grid-template-columns:repeat(3,1fr);gap:6px}.hint{font-size:13px;color:var(--ant-color-text-secondary);overflow-wrap:anywhere}.box{padding:14px 16px;border:1px solid var(--ant-color-border-secondary);background:var(--ant-color-bg-container);border-radius:var(--ant-border-radius-lg);margin-block:12px}.task{border-bottom:1px solid var(--ant-color-border-secondary);padding-block:7px;margin:0}.task:hover{background:var(--ant-color-fill-quaternary)}.choice{width:136px}.times-mode{width:176px}.task .ant-input-number{width:78px}.box .line:first-child{margin-top:0}.box .line:last-child{margin-bottom:0}
 
-.baah-account-panel .baah-full-width {
-  width: 100%;
-}
-
-.baah-account-panel .baah-config-choose {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.baah-account-panel .baah-config-select {
-  flex: 1 1 240px;
-  min-width: 0;
-}
-
-.baah-account-panel .baah-hint {
-  margin-top: 6px;
-  color: var(--ant-color-text-secondary);
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.baah-account-panel .baah-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.baah-account-panel .baah-stat-value {
-  min-height: 40px;
-  display: flex;
-  align-items: center;
-  padding: 0 12px;
-  border: 1px solid var(--ant-color-border-secondary);
-  border-radius: var(--ant-border-radius-lg, 8px);
-  background: var(--ant-color-fill-quaternary);
-  color: var(--ant-color-text);
-  font-variant-numeric: tabular-nums;
 }

@@ -178,7 +178,13 @@ def resolve_config_name(config_name: str) -> str:
     name = name.strip()
     if not name:
         raise ValueError("未填写 BAAH 配置文件名")
-    if Path(name).name != name or name in {".", ".."}:
+    if (
+        Path(name).name != name
+        or name in {".", ".."}
+        or name.lower().endswith(".json")
+        or any(c in name for c in '<>:"/\\|?*')
+        or Path(name).is_reserved()
+    ):
         raise ValueError(f"BAAH 配置名不合法: {config_name}")
     return name
 

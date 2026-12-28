@@ -27,6 +27,7 @@ from httpx import ASGITransport, AsyncClient
 import baah_adapter
 from baah_adapter.adapter import BAAHAdapter
 from baah_adapter.config import BAAHConfig
+from baah_adapter.tools.config_manager import MANAGED_USER_VALUES
 
 NAME = "baah_adapter"
 SOURCE = Path(__file__).resolve().parents[1]
@@ -37,6 +38,19 @@ UI = PACKAGE / "ui"
 def test_panel_javascript():
     for path in sorted(UI.glob("*.js")):
         subprocess.run(["node", "--check", str(path)], check=True)
+
+
+def test_editor_translations_cover_managed_keys_and_difficulties():
+    directory = PACKAGE / "i18n"
+    reference = json.loads((directory / "zh-CN.json").read_text(encoding="utf-8"))
+    prefix = f"plugins.{NAME}.panel."
+    for path in directory.glob("*.json"):
+        messages = json.loads(path.read_text(encoding="utf-8"))
+        assert messages.keys() == reference.keys(), path
+        for key in (*MANAGED_USER_VALUES, "TARGET_IP_PATH", "TARGET_PORT"):
+            assert messages[f"{prefix}managedKey.{key}"].strip(), (path, key)
+        for level in range(1, 9):
+            assert messages[f"{prefix}level{level}"].startswith(f"{level} · "), path
 
 
 @pytest.mark.asyncio
@@ -62,16 +76,21 @@ async def test_native_account_panel_and_editor_blocks(monkeypatch):
     gate = CallGate()
     monkeypatch.setitem(Plugin._calls, record.uid, gate)
     frontend = MountedFrontend.load(
-        PACKAGE, NAME, "BAAH", None, gate, block_pages={"account"}
+        PACKAGE, NAME, "BAAH", None, gate, block_pages={"account", "configs"}
     )
     assert frontend is not None
     assert frontend.diagnostics == []
-    assert frontend.block_pages == {"account"}
+    assert frontend.block_pages == {"account", "configs"}
 
     page_info = frontend.pages["account"]["web"]
     assert page_info.panelApi == 2
     assert page_info.entry == "account.js"
     assert page_info.styles == ["account.css"]
+
+    configs = frontend.pages["configs"]["web"]
+    assert configs.panelApi == 2
+    assert configs.entry == "configs.js"
+    assert configs.styles == ["configs.css"]
 
     app = FastAPI()
     app.include_router(plugin_router)
@@ -94,9 +113,17 @@ async def test_native_account_panel_and_editor_blocks(monkeypatch):
         assert css_resp.status_code == 200
         assert css_resp.headers["Content-Type"].startswith("text/css")
 
+        for asset in ("configs.js", "configs.css"):
+            assert (await client.get(f"{root}/{asset}")).status_code == 200
+
         assert (await client.get(f"{root}/account.html")).status_code == 404
 
     script_uid, _ = await Config.add_script("BAAH")
+    assert config_editor_context(scripts[script_uid]).blocks[-1] == PluginBlockOut(
+        pageId="configs",
+        fallbackGroups=[],
+        mount=frontend.surface_mount(name=NAME, page="configs"),
+    )
     _, user = await Config.add_user(str(script_uid))
     ui = config_editor_context(user)
     assert ui.blocks == [
@@ -158,6 +185,8 @@ def test_wheel_contains_ui_assets(monkeypatch, tmp_path):
             f"{NAME}/ui/manifest.json",
             f"{NAME}/ui/account.js",
             f"{NAME}/ui/account.css",
+            f"{NAME}/ui/configs.js",
+            f"{NAME}/ui/configs.css",
         } <= names
         assert f"{NAME}/ui/account.html" not in names
 

@@ -237,6 +237,7 @@ class BAAHConfig(ScriptEntry):
         DeclarativeBlock(("info",)),
         HostBlock("game_binding"),
         DeclarativeBlock(("script", "run", "updates")),
+        PluginBlock("configs"),
     )
 
     class InfoFields(ScriptEntry.Info):
