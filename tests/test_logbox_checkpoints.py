@@ -4,7 +4,7 @@ import asyncio
 import threading
 import uuid
 from datetime import datetime
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from auto_mas_core.host.core import Notify
@@ -16,6 +16,7 @@ from auto_mas_core.host.models_task import (
 )
 from auto_mas_core.host.task_run_flow import observe_run
 
+from baah_adapter import auto_proxy
 from baah_adapter.config import BAAHConfig, BAAHUserConfig
 from baah_adapter.expander import BAAHExpander
 
@@ -110,7 +111,43 @@ async def test_log_close_resolves_inflight_node_by_actual_stop(
     await root.set_state(status="cancelled" if stopped else "running")
     await asyncio.gather(proxy._close_log_collect(), proxy._close_log_collect())
     assert [entry.text for entry in proxy.push_log] == [
-        "✅ 成功: EnterGame",
+        "✅ 成功: 登录游戏",
         "⏭ 跳过: NoWork",
-        f"{expected}: InContest",
+        f"{expected}: 战术大赛",
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("with_details", [False, True])
+async def test_statistics_report_details(tmp_path, monkeypatch, with_details):
+    _, _, _, _, proxy = await _build_proxy(tmp_path)
+    proxy.run_complete = True
+    if with_details:
+        path = tmp_path / "current.log"
+        path.touch()
+        proxy._prepare_log_details(path, enabled=True, rotated_name=None)
+        proxy._log_collect_start_time = datetime(2026, 12, 28, 7, 59, 15).astimezone()
+        path.write_text(
+            "2.4.13 - 59:20 - INFO : 任务EnterGame执行结束\n"
+            "2.4.13 - 00:12 - INFO : 任务InCafe执行结束\n",
+            encoding="utf-8",
+        )
+        await proxy._close_log_details()
+
+    build = Mock(wraps=auto_proxy.build_script_statistics_payload)
+    published = AsyncMock()
+    monkeypatch.setattr(auto_proxy, "build_script_statistics_payload", build)
+    monkeypatch.setattr(Notify, "push_statistics_report", published)
+    await proxy._push_statistic(manual_update=False)
+
+    published.assert_awaited_once()
+    kwargs = build.call_args.kwargs
+    assert kwargs["result_label"] == "BAAH 执行结果"
+    assert kwargs["message"]["user_result"] == "代理任务全部完成"
+    if with_details:
+        details = "07:59 -  成功：登录游戏\n08:00 -  成功：咖啡馆"
+        assert kwargs["text_result"] == f"代理任务全部完成\n{details}"
+        assert kwargs["message"]["result_block_body"] == details
+    else:
+        assert kwargs["text_result"] == "代理任务全部完成"
+        assert "result_block_body" not in kwargs["message"]

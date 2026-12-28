@@ -23,27 +23,102 @@
 BAAH 专项作为 log_box 的一个实例：本模块只提供参数（规则与后置处理器），
 文本内核只匹配规则和执行处理器；读取、账号归属和交付由专项负责。
 
-BAAH 的运行日志没有需要翻译的文本，也不挂前置处理器，匹配与提取都作用于
-日志原文。任务节点由三类行刻画（依据 BAAH 2.4.13 的真实运行日志），节点名
-就是任务名（EnterGame / Loginin / PostAllTask 等）。
+匹配与提取都作用于日志原文。任务节点由三类行刻画（依据 BAAH 2.4.13 的真实
+运行日志），按原始任务名解析状态。报告只显示顶层功能的中文名称，嵌套子任务
+及其条件跳过都归入所属功能，未知名称保留原文。
 
 规则说明：
 
-- ``执行任务<任务名>``：任务开始执行，作为开始标记（默认成功）
+- ``执行任务<任务名>``：任务开始执行，作为开始标记
 - ``任务<任务名>执行结束``：任务正常结束，明确成功
 - ``任务<任务名>执行前条件不成立或超时，跳过此任务``：执行条件不成立，任务被跳过
 
 BAAH 没有单任务失败日志：任务内抛出异常会直接终止整个运行，由顶层异常处理
 输出一行 ``运行出错: <原因>``，因此这里只采集这个整体失败信号，再由
-``baah_resolve`` 把失败归属到终止时仍在执行的任务上。
+``baah_resolve`` 把失败归属到终止时仍在执行的顶层功能上。
 
 实测日志文案为中文，规则按中文文本匹配；上游若改动这些日志文案，规则需同步
 核对。
 """
 
-import re
+from __future__ import annotations
 
-from auto_mas_core.host.utils import LOG_TYPE_NORMAL
+import re
+import time
+from collections.abc import Iterable, Iterator
+from datetime import datetime, timedelta
+
+from auto_mas_core.host.utils import LOG_TYPE_NORMAL, log_box
+
+BAAH_TASK_NAME_MAP: dict[str, str] = {
+    # 一级任务
+    "EnterGame": "登录游戏",
+    "Attendance": "长期签到",
+    "InMomotalk": "清 Momotalk",
+    "InCafe": "咖啡馆",
+    "InTimeTable": "课程表",
+    "InClub": "社团",
+    "InCraft": "制造",
+    "InShop": "商店",
+    "InFreeAward": "每日免费奖励",
+    "BuyAP": "购买体力",
+    "InWanted": "悬赏通缉",
+    "InSpecial": "特殊任务",
+    "InExchange": "学园交流会",
+    "InExam": "战术测试",
+    "InContest": "战术大赛",
+    "AutoAssault": "总力战",
+    "AutoGrandAssault": "大决战",
+    "InEvent": "活动关卡",
+    "InEventRecap": "活动一览",
+    "InBattlePass": "战斗通行证",
+    "CollectDailyRewards": "每日任务",
+    "CollectMails": "邮件",
+    "InQuest": "关卡扫荡",
+    "InQuest:NormalQuest": "关卡扫荡（普通关）",
+    "InQuest:HardQuest": "关卡扫荡（困难关）",
+    "AutoStory": "自动剧情",
+    "SolveChallenge": "挑战任务",
+    "UserTask": "自定义任务",
+    "PostAllTask": "资源统计",
+    # 子任务
+    "Loginin": "登录账号",
+    "CloseInform": "关闭公告",
+    "CloseStuEvent": "关闭活动弹窗",
+    "GameUpdate": "游戏更新",
+    "CollectPower": "咖啡馆领取体力",
+    "TouchHead": "咖啡馆摸头",
+    "InviteStudent": "咖啡馆邀请学生",
+    "BuyTicket": "购买邀请券",
+    "NormalQuest": "普通关卡",
+    "HardQuest": "困难关卡",
+    "OneClickQuest": "一键扫荡",
+    "PushQuest": "主线推图",
+    "NormalItems": "普通商店购买",
+    "ContestItems": "竞技场商店购买",
+    "BuyItems": "商店购买",
+    "EventStory": "活动剧情",
+    "EventQuest": "活动推图",
+    "ExchangeItem": "活动兑换",
+    "RollAward": "活动抽奖",
+    "PushLevel": "活动推关",
+    "CollectAssaultReward": "领取总力战奖励",
+    "CollectGrandAssaultReward": "领取大决战奖励",
+    "LocationSelect": "选择课程表地点",
+    "SmartSelect": "智能选择课程表",
+    "RunWantedFight": "悬赏通缉扫荡",
+    "RunSpecialFight": "特殊任务扫荡",
+    "RunExchangeFight": "学园交流会扫荡",
+    "SolveMain": "主线剧情",
+    "SolveShortOrSide": "短篇/支线剧情",
+    "RaidQuest": "扫荡关卡",
+    "FightQuest": "战斗关卡",
+    "GridQuest": "走格子关卡",
+    "ScrollSelect": "列表滚动选择",
+    "SmartScrollSelect": "智能滚动选择",
+    "SkipStory": "跳过剧情",
+    "ExecCode": "执行自定义代码",
+}
 
 ## BAAH 的任务目录名由字母、数字与下划线组成，用它把任务名从整行里切出来。
 ## 只截取任务名本身，整行中排在它后面的其它文本不会被带进节点名
@@ -78,6 +153,46 @@ BAAH_PUSH_RULES: list[tuple[str, str] | tuple[str, str, str, str]] = [
 
 ## 状态优先级：失败 > 取消 > 跳过 > 成功
 _STATUS_RANK = {"✅ 成功": 1, "⏭ 跳过": 2, "⏹ 已取消": 3, "❌ 失败": 4}
+_LINE_TIME_RE = re.compile(r"^\S+ - (\d{2}):(\d{2}) - ")
+
+
+def iter_timestamped_lines(
+    lines: Iterable[str], log_start_time: datetime
+) -> Iterator[tuple[str, float]]:
+    """首条分秒取离采集起点最近的小时，后续仅在倒退超过半小时时跨整点。"""
+    hour = log_start_time.replace(minute=0, second=0, microsecond=0)
+    prev_sec = log_start_time.minute * 60 + log_start_time.second
+    first = True
+    for line in lines:
+        match = _LINE_TIME_RE.match(line)
+        if not match:
+            yield line, time.time()
+            continue
+        minute, second = map(int, match.groups())
+        line_sec = minute * 60 + second
+        delta = line_sec - prev_sec
+        if delta < -1800:
+            hour += timedelta(hours=1)
+        elif first and delta > 1800:
+            hour -= timedelta(hours=1)
+        first = False
+        prev_sec = line_sec
+        yield line, hour.replace(minute=minute, second=second).timestamp()
+
+
+def format_statistics_details(entries: Iterable[log_box.LogEntry]) -> str:
+    """将宿主节点转换为账号统计报告的逐行明细。"""
+    lines = []
+    for entry in entries:
+        text = entry.text
+        status, separator, node = text.partition(": ")
+        if separator and status in _STATUS_RANK:
+            label = status.split(" ", 1)[1]
+            text = f"{label}：{node}"
+        if entry.timestamp is not None:
+            text = f"{datetime.fromtimestamp(entry.timestamp):%H:%M} -  {text}"
+        lines.append(text)
+    return "\n".join(lines)
 
 
 def baah_resolve(
@@ -85,29 +200,24 @@ def baah_resolve(
     *,
     cancelled: bool = False,
 ) -> list[tuple[str, str, float | None]]:
-    """后处理：按任务节点解析最终状态（失败 > 取消 > 跳过 > 成功）
+    """按顶层功能汇总最终状态（失败 > 取消 > 跳过 > 成功）。
 
     输入/输出均为 ``(log_type, text, ts)`` 元组（与 log_box ``_PostProcessor``
     契约一致），日志类型与采集时间戳随元组一并保留。规则产出四类标记：裸任务名
-    （任务开始，默认成功）、``✅ 成功: 任务名``、``⏭ 跳过: 任务名`` 与整体失败
-    标记 ``❌ 运行出错: 原因``。同一节点多次出现保留最高优先级状态，节点顺序与
-    时间戳都按最后一次出现排列——BAAH 会把同一任务重跑多次，报告呈现的应当是
-    最后一次的流程顺序。
+    （任务开始）、``✅ 成功: 任务名``、``⏭ 跳过: 任务名`` 与整体失败
+    标记 ``❌ 运行出错: 原因``。同一功能多次执行时，按最后出现的顺序排列，
+    保留最高优先级状态及其最后一次时间戳。
 
-    BAAH 的任务是嵌套执行的（例如 InCafe 会拉起 CollectPower、ScrollSelect 等
-    子任务），开始与结束标记构成后进先出的配对，这里用栈跟踪「已开始、未结束」
-    的任务：
-
-    - 运行终止时仍留在栈里的任务都没跑完（运行出错、进程被强杀、日志静默超时），
-      除主动取消且未记录运行错误外，标为失败；主动取消只标记仍在执行的任务；
-    - 只有栈为空（如「未检测到游戏打开」，一个任务都没进去）时，才把上游给出的
-      错误原因本身作为失败节点输出。
+    用栈跟踪嵌套任务，在顶层功能结束、跳过或中断时记录结果。外层结束时一并
+    移除其子任务。InQuest 按实际进入的普通关或困难关分别汇总。
+    运行中断时只将栈底功能标为失败或已取消，栈为空时直接报告错误原因。
     """
     order: list[str] = []
     states: dict[str, tuple[int, str]] = {}
     ts_of: dict[str, float | None] = {}
     ## 「已开始、未结束」的任务栈，元素为 (任务名, 开始时间戳)
     running: list[tuple[str, float | None]] = []
+    top_key = ""
     error_text: str | None = None
     error_ts: float | None = 0.0
 
@@ -126,31 +236,41 @@ def baah_resolve(
             error_ts = ts
             continue
         matched = re.match(r"^(✅ 成功|⏭ 跳过): (.*)$", text)
-        if matched is not None:
-            status, node = matched.group(1), matched.group(2)
-            for index, (name, _) in enumerate(running):
-                if name == node:
-                    del running[index]  # 任务已结束或已跳过，离开执行中
+        if matched is None:
+            if not running:
+                top_key = text
+            elif running[0][0] == "InQuest" and text in ("NormalQuest", "HardQuest"):
+                top_key = f"InQuest:{text}"
+            running.append((text, ts))
+            continue
+
+        status, node = matched.groups()
+        if not running:
+            _mark(status, node, ts)
+        elif status == "✅ 成功":
+            for index in range(len(running) - 1, -1, -1):
+                if running[index][0] == node:
+                    del running[index:]
                     break
-        else:
-            ## 裸任务名 = 开始标记：BAAH 的任务结束另有一行「任务X执行结束」，
-            ## 默认按成功呈现，被中断的任务由下方的收尾判定覆盖为失败
-            status, node = "✅ 成功", text
-            running.append((node, ts))
-        _mark(status, node, ts)
+            if not running:
+                _mark(status, top_key, ts)
 
-    ## 收尾：栈中剩下的任务没有结束标记，说明运行在其执行途中终止。失败时间用
-    ## 整体失败的时刻，未被判定为运行出错（进程被强杀、日志超时）时退回任务开始时刻
-    interrupted_ts = error_ts if error_text is not None else 0.0
-    interrupted_status = "⏹ 已取消" if cancelled and error_text is None else "❌ 失败"
-    for node, started_at in running:
-        _mark(interrupted_status, node, interrupted_ts or started_at)
-
-    if error_text is not None and not running:
+    if running:
+        _, started_at = running[0]
+        interrupted_status = (
+            "⏹ 已取消" if cancelled and error_text is None else "❌ 失败"
+        )
+        _mark(interrupted_status, top_key, error_ts or started_at)
+    elif error_text is not None:
         _mark("❌ 失败", error_text, error_ts)
 
     ## 规则均为二元组，经文本管线 add_rule 后 log_type 恒为 LOG_TYPE_NORMAL；
     ## 节点级失败由文本「❌ 失败:」体现，不依赖逐条类型过滤，故直接输出普通
     return [
-        (LOG_TYPE_NORMAL, f"{states[node][1]}: {node}", ts_of[node]) for node in order
+        (
+            LOG_TYPE_NORMAL,
+            f"{states[node][1]}: {BAAH_TASK_NAME_MAP.get(node, node)}",
+            ts_of[node],
+        )
+        for node in order
     ]
