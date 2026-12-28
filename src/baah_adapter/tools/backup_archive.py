@@ -57,6 +57,7 @@ from auto_mas_core.host.utils import get_logger
 from auto_mas_core.host.utils_common_config import archive as _utils_config_archive
 
 from .config_manager import (
+    CONFIG_DIR_NAME,
     SOFTWARE_CONFIG_RELATIVE,
     resolve_config_name,
 )
@@ -177,7 +178,12 @@ def resolve_native_targets(config_dir: Path, config_name: str) -> dict[str, Path
     user_config_path = config_dir / f"{name}.json"
     if not user_config_path.is_file():
         raise FileNotFoundError(f"BAAH 配置文件不存在: {user_config_path}")
-    targets = {f"{name}.json": user_config_path}
+    user_key = f"{name}.json"
+    # 两份原生文件在不同目录；同名（含 Windows 大小写变体）时不能落在同一归档键。
+    # 普通配置继续使用原扁平格式，避免旧备份和无变化去重被影响。
+    if user_key.casefold() == _SOFTWARE_CONFIG_KEY.casefold():
+        user_key = f"{CONFIG_DIR_NAME}/{user_key}"
+    targets = {user_key: user_config_path}
     software_config_path = config_dir.parent / SOFTWARE_CONFIG_RELATIVE
     if software_config_path.is_file():
         targets[_SOFTWARE_CONFIG_KEY] = software_config_path
@@ -237,6 +243,23 @@ def get_native_backup_dir(config_dir: str | Path, user_id: str, ts: str) -> Path
     )
 
 
+def _native_user_files(files: dict[str, Path], ts: str) -> list[str]:
+    """区分账号与共享软件配置，拒绝来源不明的旧同名扁平备份。"""
+    user_files = [
+        rel
+        for rel in files
+        if rel.casefold() != _SOFTWARE_CONFIG_KEY.casefold() and rel.endswith(".json")
+    ]
+    if not user_files:
+        if any(rel.casefold() == _SOFTWARE_CONFIG_KEY.casefold() for rel in files):
+            raise ValueError(
+                f"旧备份中的账号配置与软件配置同名，无法区分，不能安全恢复: {ts}，"
+                "请重新备份当前配置或选择其他备份"
+            )
+        raise ValueError(f"备份内容为空: {ts}")
+    return user_files
+
+
 def restore_native_backup(
     config_dir: Path, config_name: str, user_id: str, ts: str
 ) -> str:
@@ -254,20 +277,16 @@ def restore_native_backup(
     config_dir = Path(config_dir)
     name = resolve_config_name(config_name)  # 当前名合法性校验（防空/防穿越）
 
+    files = _utils_config_archive.dir_files(backup_dir)
+    user_files = _native_user_files(files, ts)
+
     # 恢复前强制归档当前——「恢复前的配置」在列表里有明确的时间戳条目
     archive_native_backup(config_dir, config_name, user_id, force=True)
-
-    files = _utils_config_archive.dir_files(backup_dir)
-    user_files = [
-        rel for rel in files if rel != _SOFTWARE_CONFIG_KEY and rel.endswith(".json")
-    ]
-    if not user_files:
-        raise ValueError(f"备份内容为空: {ts}")
     dest_user = config_dir / f"{name}.json"
     for rel, path in files.items():
         target = (
             dest_user
-            if rel.endswith(".json") and rel != _SOFTWARE_CONFIG_KEY
+            if rel in user_files
             else config_dir.parent / SOFTWARE_CONFIG_RELATIVE
         )
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -326,11 +345,7 @@ def build_native_preview(config_dir: Path, user_id: str, ts: str) -> dict:
         raise ValueError(f"备份不存在: {ts}")
 
     files = _utils_config_archive.dir_files(backup_dir)
-    user_rels = [
-        rel for rel in files if rel != _SOFTWARE_CONFIG_KEY and rel.endswith(".json")
-    ]
-    if not user_rels:
-        raise ValueError(f"备份内容为空: {ts}")
+    user_rels = _native_user_files(files, ts)
     user_rel = user_rels[0]
     user_path = backup_dir / user_rel
     archived_name = Path(user_rel).stem
