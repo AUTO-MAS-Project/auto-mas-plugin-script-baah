@@ -37,6 +37,7 @@ from .config_schema import BaahEditorConfig
 def get_baah_config_service() -> BAAHConfigService:
     return BAAHConfigService(
         get_script=Config.ScriptConfig.__getitem__,
+        list_scripts=Config.ScriptConfig.values,
         template_path=Path(__file__).with_name("resources") / "recommended.json",
     )
 

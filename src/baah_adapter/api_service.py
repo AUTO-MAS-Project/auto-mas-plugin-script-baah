@@ -16,7 +16,7 @@
 
 import json
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Literal
@@ -24,7 +24,7 @@ from typing import Literal
 from auto_mas_core.host.config import ConfigEntry, config_manager
 from auto_mas_core.host.utils import update_files
 
-from .config import BAAHConfig
+from .config import BAAHConfig, BAAHUserConfig
 from .config_schema import (
     TASK_NAMES,
     BaahEditorConfig,
@@ -59,20 +59,31 @@ def _path(directory: Path, name: str) -> Path:
     return path
 
 
-def _references(script: BAAHConfig, name: str):
+def _references(
+    scripts: list[BAAHConfig], name: str
+) -> Iterator[tuple[str, BAAHUserConfig]]:
     target = name.casefold()
-    return [
-        user
-        for user in script.users.values()
-        if user.info.config_name.strip().casefold() in {target, target + ".json"}
-    ]
+    for script in scripts:
+        prefix = "" if script is scripts[0] else f"{script.info.name} / "
+        for user in script.users.values():
+            try:
+                binding = resolve_config_name(user.info.config_name or "")
+            except ValueError:
+                continue
+            if binding.casefold() == target:
+                yield prefix + user.info.name, user
 
 
 class BAAHConfigService:
     def __init__(
-        self, *, get_script: Callable[[uuid.UUID], ConfigEntry], template_path: Path
+        self,
+        *,
+        get_script: Callable[[uuid.UUID], ConfigEntry],
+        template_path: Path,
+        list_scripts: Callable[[], Iterable[ConfigEntry]] | None = None,
     ) -> None:
         self._get_script = get_script
+        self._list_scripts = list_scripts
         self._template_path = template_path
 
     def _script(self, script_id: str) -> BAAHConfig:
@@ -88,17 +99,37 @@ class BAAHConfigService:
             raise ValueError("请先设置有效的 BAAH 主程序路径")
         return exe.parent / CONFIG_DIR_NAME
 
+    def _same_directory_scripts(
+        self, script: BAAHConfig, directory: Path
+    ) -> list[BAAHConfig]:
+        """当前托管排在首位，其余共用配置目录的托管按宿主顺序排列。"""
+        if self._list_scripts is None:
+            return [script]
+        directory = directory.resolve()
+        scripts = {script.uid: script}
+        for other in self._list_scripts():
+            if not isinstance(other, BAAHConfig) or other.uid in scripts:
+                continue
+            exe = other.script.baah_path
+            if (
+                exe is not None
+                and (exe.parent / CONFIG_DIR_NAME).resolve() == directory
+            ):
+                scripts[other.uid] = other
+        return list(scripts.values())
+
     @asynccontextmanager
     async def _editing(self, script_id: str):
         script = self._script(script_id)
-        if script.is_locked:
-            raise RuntimeError("托管正在运行，请停止后再修改配置")
         directory = self._directory(script)
+        scripts = self._same_directory_scripts(script, directory)
+        if any(other.is_locked for other in scripts):
+            raise RuntimeError("托管正在运行，请停止后再修改配置")
         lock = update_files.directory_lock(directory.parent.resolve())
         if lock.locked():
             raise RuntimeError("BAAH 目录正在使用，请等待任务结束后重试")
         async with lock:
-            yield script, directory
+            yield scripts, directory
 
     def get_config_names(self, script_id: str) -> list[str]:
         exe = self._script(script_id).script.baah_path
@@ -111,10 +142,13 @@ class BAAHConfigService:
         items = []
         if configured:
             directory = self._directory(script)
+            scripts = self._same_directory_scripts(script, directory)
             for name in list_config_names(directory):
                 item = dict(
                     name=name,
-                    referencedAccounts=[u.info.name for u in _references(script, name)],
+                    referencedAccounts=[
+                        label for label, _ in _references(scripts, name)
+                    ],
                     parseError=None,
                     serverType=None,
                     pipelineCount=0,
@@ -144,9 +178,10 @@ class BAAHConfigService:
     def get_config(self, script_id: str, name: str) -> dict:
         script = self._script(script_id)
         path = _path(self._directory(script), name)
+        scripts = self._same_directory_scripts(script, path.parent)
         return dict(
             config=normalize_baah_config(read_json(path)),
-            referencedAccounts=[u.info.name for u in _references(script, path.stem)],
+            referencedAccounts=[label for label, _ in _references(scripts, path.stem)],
             ifManageConfig=script.script.if_manage_config,
             managedKeys=[*MANAGED_USER_VALUES, "TARGET_IP_PATH", "TARGET_PORT"],
             taskNames=TASK_NAMES,
@@ -209,7 +244,7 @@ class BAAHConfigService:
     async def rename_config(
         self, script_id: str, name: str, new_name: str, update_accounts: bool = True
     ) -> str:
-        async with self._editing(script_id) as (script, directory):
+        async with self._editing(script_id) as (scripts, directory):
             source = _path(directory, name)
             target = directory / f"{resolve_config_name(new_name)}.json"
             if target.exists():
@@ -218,7 +253,7 @@ class BAAHConfigService:
             if update_accounts:
                 try:
                     async with config_manager.transaction():
-                        for user in _references(script, source.stem):
+                        for _, user in _references(scripts, source.stem):
                             user.info.config_name = target.stem
                             await user.commit()
                 except BaseException:
@@ -227,9 +262,9 @@ class BAAHConfigService:
             return target.stem
 
     async def delete_config(self, script_id: str, name: str) -> None:
-        async with self._editing(script_id) as (script, directory):
+        async with self._editing(script_id) as (scripts, directory):
             path = _path(directory, name)
-            users = _references(script, path.stem)
-            if users:
-                raise ConfigReferencedError([u.info.name for u in users])
+            accounts = [label for label, _ in _references(scripts, path.stem)]
+            if accounts:
+                raise ConfigReferencedError(accounts)
             path.unlink()

@@ -1,6 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { rotation, timesMode, checkTasks, proxyDate } from '../src/logic.mjs'
+import { rotation, timesMode, checkTasks, normalizeConfigName, proxyDate } from '../src/logic.mjs'
+
+test('legacy account bindings match file stems without changing case', () => {
+  assert.equal(normalizeConfigName('共享.json'), '共享')
+  assert.equal(normalizeConfigName('  Demo .JSON  '), 'Demo')
+  assert.equal(normalizeConfigName('  abc.def  '), 'abc.def')
+})
+test('empty or invalid bindings never alias a file', () => {
+  for (const raw of [null, undefined, '', ' ', '.', '..', '.json', 'demo.json.json', '../a', 'a\\b']) {
+    assert.equal(normalizeConfigName(raw), '')
+  }
+  for (const char of '<>:"/\\|?*') assert.equal(normalizeConfigName('a' + char), '')
+})
 
 test('rotation starts on the first and stops at the end of the month', () => {
   const date = new Date(2024, 1, 29)

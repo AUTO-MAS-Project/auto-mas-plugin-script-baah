@@ -16,7 +16,7 @@ import {
 import { useCatalog } from './catalog'
 import ConfigActionModal from './ConfigActionModal.vue'
 import BaahConfigEditorDrawer from './BaahConfigEditorDrawer.vue'
-import { proxyDate } from './logic.mjs'
+import { normalizeConfigName, proxyDate } from './logic.mjs'
 
 const props = defineProps<{ panel: PluginPanelContext }>()
 const panel = usePanel(props.panel)
@@ -35,9 +35,10 @@ const info = computed(() => (panel.values.value.info ?? {}) as Info)
 const data = computed(() => panel.values.value.data ?? {})
 const draft = ref({ ...info.value })
 watch([info, panel.configRevision], () => (draft.value = { ...info.value }), { deep: true })
-const selected = computed(() =>
-  catalog.value?.configs.find((c) => c.name === draft.value.config_name),
-)
+const selected = computed(() => {
+  const name = normalizeConfigName(draft.value.config_name).toLowerCase()
+  return catalog.value?.configs.find((c) => c.name.toLowerCase() === name)
+})
 const options = computed(() => {
   const names = catalog.value?.configs.map((c) => c.name) ?? []
   if (draft.value.config_name && !selected.value) names.unshift(draft.value.config_name)
@@ -98,7 +99,7 @@ async function selectConfig(name: string) {
             class="grow"
             show-search
             :placeholder="t('panel.configPlaceholder')"
-            :value="draft.config_name || undefined"
+            :value="selected?.name ?? (draft.config_name || undefined)"
             :options="options"
             @dropdown-visible-change="(open) => open && refresh().catch((e) => (error = String(e)))"
             @change="
@@ -114,15 +115,15 @@ async function selectConfig(name: string) {
           <Button
             type="primary"
             :disabled="disabled || !selected || !!selected.parseError"
-            @click="edit(draft.config_name)"
+            @click="edit(selected!.name)"
             >{{ t('panel.edit') }}</Button
           >
-          <Button :disabled="disabled || !selected" @click="openAction('rename', draft.config_name)">
+          <Button :disabled="disabled || !selected" @click="openAction('rename', selected!.name)">
             {{ t('panel.rename') }}
           </Button>
           <Button
             :disabled="disabled || !selected || !!selected.parseError"
-            @click="openAction('duplicate', draft.config_name)"
+            @click="openAction('duplicate', selected!.name)"
             >{{ t('panel.copyIndependent') }}</Button
           >
         </div>

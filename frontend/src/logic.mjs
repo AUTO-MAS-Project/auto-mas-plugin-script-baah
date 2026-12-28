@@ -1,3 +1,9 @@
+export function normalizeConfigName(raw) {
+  const name = (raw ?? '').trim().replace(/\.json$/i, '').trim()
+  if (name === '.' || name === '..' || /\.json$/i.test(name) || /[<>:"/\\|?*]/.test(name)) return ''
+  return name
+}
+
 export function proxyDate(date) {
   if (!date) return '—'
   return date.includes('T')

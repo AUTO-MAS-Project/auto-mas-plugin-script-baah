@@ -26,7 +26,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
 import baah_adapter
-from baah_adapter.api import get_baah_config_service, router
+from baah_adapter.api import delete_config, get_baah_config_service, router
 from baah_adapter.api_service import BAAHConfigService
 from baah_adapter.config import BAAHConfig, BAAHUserConfig
 from baah_adapter.config_schema import (
@@ -175,9 +175,108 @@ async def installation(tmp_path):
     await script.users.commit()
     service = BAAHConfigService(
         get_script=scripts.__getitem__,
+        list_scripts=scripts.values,
         template_path=Path(baah_adapter.__file__).parent / "resources/recommended.json",
     )
     return service, script, str(uid)
+
+
+async def _add_script(scripts, name, exe, bindings):
+    uid = scripts.add(
+        BAAHConfig, payload={"info": {"name": name}, "script": {"baah_path": exe}}
+    )
+    await scripts.commit()
+    other = scripts[uid]
+    for account, binding in bindings.items():
+        other.users.add(
+            BAAHUserConfig, payload={"info": {"name": account, "config_name": binding}}
+        )
+    await other.users.commit()
+    return other
+
+
+@pytest_asyncio.fixture
+async def shared_script(installation):
+    _, script, _ = installation
+    return await _add_script(
+        script.parent,
+        "副托管",
+        script.script.baah_path,
+        {"C": " 共享 .JSON ", "D": "remote.JSON", "E": "共享.json.json", "F": ""},
+    )
+
+
+@pytest.mark.asyncio
+async def test_shared_directory_references_and_rename(installation, shared_script):
+    service, script, uid = installation
+    await service.create_config(uid, "blank", "共享")
+    expected = ["A", "B", "副托管 / C"]
+    assert service.list_configs(uid)["configs"][0]["referencedAccounts"] == expected
+    assert service.get_config(uid, "共享")["referencedAccounts"] == expected
+    assert service.get_config(str(shared_script.uid), "共享")["referencedAccounts"] == [
+        "C",
+        f"{script.info.name} / A",
+        f"{script.info.name} / B",
+    ]
+    await service.rename_config(uid, "共享", "新文件")
+    assert [u.info.config_name for u in script.users.values()] == ["新文件"] * 2
+    assert [u.info.config_name for u in shared_script.users.values()] == [
+        "新文件",
+        "remote.JSON",
+        "共享.json.json",
+        "",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_other_script_alone_blocks_delete(installation, shared_script):
+    service, _, uid = installation
+    await service.create_config(uid, "blank", "Remote")
+    result = await delete_config(scriptId=uid, configName="Remote", service=service)
+    assert result["code"] == 409
+    assert result["referencedAccounts"] == ["副托管 / D"]
+    assert service.get_config_names(uid) == ["Remote"]
+
+
+@pytest.mark.asyncio
+async def test_shared_directory_lock(installation, shared_script):
+    service, _, uid = installation
+    name = await service.create_config(uid, "blank")
+    doc = service.get_config(uid, name)["config"]
+    ticket = await shared_script.lock_x()
+    try:
+        with pytest.raises(RuntimeError, match="托管正在运行"):
+            await service.save_config(uid, name, doc)
+        with pytest.raises(RuntimeError, match="托管正在运行"):
+            await service.rename_config(uid, name, "新文件")
+        with pytest.raises(RuntimeError, match="托管正在运行"):
+            await service.delete_config(uid, name)
+        with pytest.raises(RuntimeError, match="托管正在运行"):
+            await service.create_config(uid, "blank")
+    finally:
+        await shared_script.unlock(ticket)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("configured", [True, False])
+async def test_unrelated_script_does_not_affect_edits(
+    installation, tmp_path, configured
+):
+    service, script, uid = installation
+    exe = tmp_path / "other" / "BAAH.exe"
+    exe.parent.mkdir()
+    exe.touch()
+    other = await _add_script(
+        script.parent, "其他托管", exe if configured else None, {"C": "共享"}
+    )
+    ticket = await other.lock_x()
+    try:
+        await service.create_config(uid, "blank", "共享")
+        assert service.get_config(uid, "共享")["referencedAccounts"] == ["A", "B"]
+        await service.rename_config(uid, "共享", "新文件")
+        assert next(other.users.values()).info.config_name == "共享"
+    finally:
+        await other.unlock(ticket)
 
 
 @pytest.mark.asyncio
@@ -297,22 +396,25 @@ async def test_rename_failure_does_not_touch_users(installation, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_rename_rolls_back_on_account_commit_failure(installation, monkeypatch):
+async def test_rename_rolls_back_on_account_commit_failure(
+    installation, shared_script, monkeypatch
+):
     service, script, uid = installation
     await service.create_config(uid, "blank", "共享")
     commit = BAAHUserConfig.commit
 
-    async def fail_second_commit(user):
+    async def fail_other_script_commit(user):
         await commit(user)
-        if user.info.name == "B":
+        if user.info.name == "C":
             assert service.get_config_names(uid) == ["新文件"]
             raise RuntimeError("账号提交失败")
 
-    monkeypatch.setattr(BAAHUserConfig, "commit", fail_second_commit)
+    monkeypatch.setattr(BAAHUserConfig, "commit", fail_other_script_commit)
     with pytest.raises(RuntimeError, match="账号提交失败"):
         await service.rename_config(uid, "共享", "新文件")
     assert service.get_config_names(uid) == ["共享"]
     assert [u.info.config_name for u in script.users.values()] == ["共享.json"] * 2
+    assert next(shared_script.users.values()).info.config_name == " 共享 .JSON "
 
 
 @pytest.mark.asyncio
