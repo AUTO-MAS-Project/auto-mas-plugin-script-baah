@@ -16,7 +16,6 @@ const t = inject(translator)!
 const fields = reactive<ActionFields>({
   name: props.mode === 'rename' ? props.sourceName : '',
   template: 'recommended',
-  updateAccounts: true,
   editAfterCreate: !!props.account,
 })
 </script>
@@ -51,9 +50,6 @@ const fields = reactive<ActionFields>({
           :aria-label="t('panel.newName')"
           :placeholder="mode === 'rename' ? t('panel.newName') : t('panel.autoName')"
         />
-        <Checkbox v-if="mode === 'rename'" v-model:checked="fields.updateAccounts">
-          {{ t('panel.updateAccounts') }}
-        </Checkbox>
         <Checkbox v-if="mode === 'create' && account" v-model:checked="fields.editAfterCreate">
           {{ t('panel.editAfterCreate') }}
         </Checkbox>

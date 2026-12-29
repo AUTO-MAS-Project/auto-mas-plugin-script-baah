@@ -43,6 +43,7 @@ async function save() {
   try {
     const response = await panel.request('PUT', pathFor(props.name), {
       scriptId: panel.target.scriptId,
+      baseConfig: JSON.parse(original.value),
       config: doc.value,
     })
     if (!response.ok || response.data.code !== 200)

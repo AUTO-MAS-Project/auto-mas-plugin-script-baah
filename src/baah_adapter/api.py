@@ -30,7 +30,12 @@ from auto_mas_core.host.utils import get_logger
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from .api_service import BAAHConfigService, ConfigReferencedError, CreateMode
+from .api_service import (
+    BAAHConfigService,
+    ConfigConflictError,
+    ConfigReferencedError,
+    CreateMode,
+)
 from .config_schema import BaahEditorConfig
 
 
@@ -126,11 +131,11 @@ class CreateConfigIn(BAAHRecommendedConfigIn):
 
 class SaveConfigIn(BAAHRecommendedConfigIn):
     config: BaahEditorConfig
+    baseConfig: BaahEditorConfig
 
 
 class RenameConfigIn(BAAHRecommendedConfigIn):
     newName: str
-    updateAccounts: bool = True
 
 
 def _config_response(endpoint):
@@ -139,6 +144,8 @@ def _config_response(endpoint):
         try:
             result = await endpoint(*args, **kwargs)
             return {**OutBase().model_dump(), **result}
+        except ConfigConflictError as exc:
+            return OutBase(code=409, status="error", message=str(exc))
         except ConfigReferencedError as exc:
             return dict(
                 code=409,
@@ -170,7 +177,7 @@ async def get_config(scriptId: str, configName: str, service: BAAHService):
 @router.put("/configs/{configName}")
 @_config_response
 async def save_config(configName: str, data: SaveConfigIn, service: BAAHService):
-    await service.save_config(data.scriptId, configName, data.config)
+    await service.save_config(data.scriptId, configName, data.config, data.baseConfig)
     return {}
 
 
@@ -186,9 +193,7 @@ async def create_config(data: CreateConfigIn, service: BAAHService):
 @router.post("/configs/{configName}/rename")
 @_config_response
 async def rename_config(configName: str, data: RenameConfigIn, service: BAAHService):
-    name = await service.rename_config(
-        data.scriptId, configName, data.newName, data.updateAccounts
-    )
+    name = await service.rename_config(data.scriptId, configName, data.newName)
     return dict(configName=name)
 
 

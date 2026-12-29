@@ -76,7 +76,6 @@
   "plugins.baah_adapter.panel.delete": "Delete",
   "plugins.baah_adapter.panel.newName": "New file name without .json",
   "plugins.baah_adapter.panel.autoName": "Leave blank for an automatic name",
-  "plugins.baah_adapter.panel.updateAccounts": "Update all linked accounts",
   "plugins.baah_adapter.panel.discard": "Discard unsaved changes?",
   "plugins.baah_adapter.panel.saved": "Configuration saved",
   "plugins.baah_adapter.panel.dirty": "Unsaved",

@@ -76,7 +76,6 @@
   "plugins.baah_adapter.panel.delete": "刪除",
   "plugins.baah_adapter.panel.newName": "新檔名（不含 .json）",
   "plugins.baah_adapter.panel.autoName": "留空即可自動命名",
-  "plugins.baah_adapter.panel.updateAccounts": "同步更新所有使用此配置的帳號",
   "plugins.baah_adapter.panel.discard": "要捨棄尚未儲存的變更嗎？",
   "plugins.baah_adapter.panel.saved": "已儲存配置",
   "plugins.baah_adapter.panel.dirty": "尚未儲存",

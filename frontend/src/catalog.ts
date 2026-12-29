@@ -22,7 +22,6 @@ export type Action = 'create' | 'duplicate' | 'rename'
 export interface ActionFields {
   name: string
   template: 'recommended' | 'blank'
-  updateAccounts: boolean
   editAfterCreate: boolean
 }
 
@@ -86,7 +85,7 @@ export function useCatalog(panel: PluginPanelContext, select?: (name: string) =>
   async function openAction(mode: Action, sourceName = '') {
     if (await checkpoint()) dialog.value = { mode, sourceName }
   }
-  function submit({ name, template, updateAccounts, editAfterCreate }: ActionFields) {
+  function submit({ name, template, editAfterCreate }: ActionFields) {
     return run(async () => {
       const { mode, sourceName } = dialog.value!
       const rename = mode === 'rename'
@@ -94,7 +93,7 @@ export function useCatalog(panel: PluginPanelContext, select?: (name: string) =>
         'POST',
         rename ? pathFor(sourceName) + '/rename' : '/configs',
         rename
-          ? { newName: name, updateAccounts }
+          ? { newName: name }
           : { mode: mode === 'create' ? template : mode, name, sourceName },
       )
       dialog.value = undefined

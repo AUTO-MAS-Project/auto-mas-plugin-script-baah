@@ -43,6 +43,10 @@ from .tools.config_manager import (
 CreateMode = Literal["recommended", "blank", "duplicate"]
 
 
+class ConfigConflictError(ValueError):
+    """编辑期间磁盘上的受管字段已变化。"""
+
+
 class ConfigReferencedError(ValueError):
     def __init__(self, accounts: list[str]):
         self.accounts = accounts
@@ -188,12 +192,17 @@ class BAAHConfigService:
         )
 
     async def save_config(
-        self, script_id: str, name: str, config: BaahEditorConfig
+        self,
+        script_id: str,
+        name: str,
+        config: BaahEditorConfig,
+        base_config: BaahEditorConfig,
     ) -> None:
         async with self._editing(script_id) as (_, directory):
             path = _path(directory, name)
             raw = read_json(path)
-            normalize_baah_config(raw)
+            if normalize_baah_config(raw) != base_config:
+                raise ConfigConflictError("配置文件已被外部修改，请重新打开后再保存")
             write_json(path, merge_baah_config(raw, config))
 
     async def create_recommended_config(self, script_id: str) -> str:
@@ -241,24 +250,21 @@ class BAAHConfigService:
                     raise
                 return candidate
 
-    async def rename_config(
-        self, script_id: str, name: str, new_name: str, update_accounts: bool = True
-    ) -> str:
+    async def rename_config(self, script_id: str, name: str, new_name: str) -> str:
         async with self._editing(script_id) as (scripts, directory):
             source = _path(directory, name)
             target = directory / f"{resolve_config_name(new_name)}.json"
             if target.exists():
                 raise ValueError("同名配置已存在")
             source.rename(target)
-            if update_accounts:
-                try:
-                    async with config_manager.transaction():
-                        for _, user in _references(scripts, source.stem):
-                            user.info.config_name = target.stem
-                            await user.commit()
-                except BaseException:
-                    target.rename(source)
-                    raise
+            try:
+                async with config_manager.transaction():
+                    for _, user in _references(scripts, source.stem):
+                        user.info.config_name = target.stem
+                        await user.commit()
+            except BaseException:
+                target.rename(source)
+                raise
             return target.stem
 
     async def delete_config(self, script_id: str, name: str) -> None:

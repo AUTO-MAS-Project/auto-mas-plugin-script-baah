@@ -70,6 +70,20 @@ SERVER_PRESETS = {
         "respond_y": 10,
     },
 }
+# 与 BAAH settingMaps.py 的反向映射一致，共用入口时取最后一个区服。
+ACTIVITY_TO_SERVER = {
+    SERVER_PRESETS[server]["activity_path"]: server
+    for server in (
+        "JP",
+        "GLOBAL_EN",
+        "GLOBAL",
+        "CN",
+        "CN_BILI",
+        "PC_STEAM",
+        "PC_STEAM_EN",
+        "PC_EXE_JP",
+    )
+}
 TASK_NAMES = "登录游戏 长期签到 清momotalk 咖啡馆 咖啡馆只摸头 课程表 社团 制造 商店 每日免费奖励 购买AP 悬赏通缉 特殊任务 学园交流会 战术测试 战术大赛 困难关卡 活动关卡 推活动关卡剧情和推图 活动一览 总力战 大决战 每日任务 邮件 普通关卡 一键扫荡 普通推图 困难推图 主线剧情 主线剧情第二部 短篇剧情 支线剧情 挑战任务 战斗通行证 自定义任务".split()
 
 
@@ -124,6 +138,7 @@ class Shop(BaseModel):
 
 
 Difficulty = Annotated[int, Field(ge=1, le=8)]
+GrandDifficulty = Annotated[int, Field(ge=1, le=7)]
 Room = Annotated[int, Field(ge=1, le=9)]
 
 
@@ -166,9 +181,9 @@ class BaahEditorConfig(BaseModel):
     assault_level: Difficulty
     assault_auto_team: bool
     assault_no_team_except: bool
-    grand_assault_left_level: Difficulty
-    grand_assault_middle_level: Difficulty
-    grand_assault_right_level: Difficulty
+    grand_assault_left_level: GrandDifficulty
+    grand_assault_middle_level: GrandDifficulty
+    grand_assault_right_level: GrandDifficulty
     grand_assault_no_fight: bool
     grand_assault_no_team_except: bool
     timetable_task: list[list[Room]]
@@ -192,14 +207,13 @@ class BaahEditorConfig(BaseModel):
 
 # BAAH 历史拼写属于磁盘协议。
 SETTINGS = {
-    "server_type": ("SERVER_TYPE", "GLOBAL"),
     "lock_server_to_respond_y": ("LOCK_SERVER_TO_RESPOND_Y", True),
     "special_event_only": ("SPEICAL_EVENT_STATUS", False),
     "exchange_event_only": ("EXCHANGE_EVENT_STATUS", False),
     "normal_event_only": ("NORMAL_QUEST_EVENT_STATUS", False),
     "hard_event_only": ("HARD_QUEST_EVENT_STATUS", False),
     "event_auto_story": ("AUTO_EVENT_STORY_PUSH", False),
-    "event_auto_quest": ("AUTO_PUSH_EVENT_QUEST", False),
+    "event_auto_quest": ("AUTO_PUSH_EVENT_QUEST", True),
     "event_auto_team": ("ACTIVITY_AUTO_TEAM", False),
     "event_raise_error": ("RAISE_ERROR_IF_CANNOT_PUSH_EVENT_QUEST", True),
     "one_click_only_event": ("DO_ONE_CLICK_RAID_ONLY_DURING_EVENT", False),
@@ -208,8 +222,8 @@ SETTINGS = {
         False,
     ),
     "one_click_only_hard_triple": ("DO_ONE_CLICK_RAID_ONLY_DURING_HARD_TRIPLE", False),
-    "buy_ap_max_price": ("BUY_AP_MAX_PRICE", 0),
-    "buy_ap_add_times": ("BUY_AP_ADD_TIMES", 0),
+    "buy_ap_max_price": ("BUY_AP_MAX_PRICE", 30),
+    "buy_ap_add_times": ("BUY_AP_ADD_TIMES", 1),
     "cafe_collect": ("CAFE_COLLECT", True),
     "cafe_touch": ("CAFE_TOUCH", True),
     "cafe_touch_way_diff": ("CAFE_TOUCH_WAY_DIFF", True),
@@ -303,10 +317,19 @@ def _days(days, columns):
     return [[parse(row) for row in day] for day in days]
 
 
+def _resolve_server(raw: dict[str, Any]) -> str:
+    if "SERVER_TYPE" not in raw:
+        return ACTIVITY_TO_SERVER.get(raw.get("ACTIVITY_PATH"), "GLOBAL")
+    server = raw["SERVER_TYPE"]
+    return (
+        "PC_" + server
+        if isinstance(server, str) and server.startswith("STEAM")
+        else server
+    )
+
+
 def normalize_baah_config(raw: dict[str, Any]) -> BaahEditorConfig:
     values = {name: raw.get(key, default) for name, (key, default) in SETTINGS.items()}
-    if values["server_type"] in ("STEAM", "STEAM_EN"):
-        values["server_type"] = "PC_" + values["server_type"]
     try:
         for name, key in AREA_RAIDS.items():
             values[name] = _days(
@@ -316,6 +339,7 @@ def normalize_baah_config(raw: dict[str, Any]) -> BaahEditorConfig:
             values[name] = _days(raw.get(key, []), ("stage", "times", "enabled"))
         return BaahEditorConfig(
             **values,
+            server_type=_resolve_server(raw),
             task_order_group=_task_group(raw),
             shop_normal=_shop(raw, "SHOP_NORMAL"),
             shop_contest=_shop(raw, "SHOP_CONTEST"),
@@ -328,8 +352,9 @@ def merge_baah_config(raw: dict[str, Any], doc: BaahEditorConfig) -> dict[str, A
     out = raw.copy()
     for name, (key, _) in SETTINGS.items():
         out[key] = getattr(doc, name)
+    out["SERVER_TYPE"] = doc.server_type
     preset = SERVER_PRESETS[doc.server_type]
-    if raw.get("SERVER_TYPE") != doc.server_type:
+    if _resolve_server(raw) != doc.server_type:
         out.update(PIC_PATH=preset["pic_path"], ACTIVITY_PATH=preset["activity_path"])
     if doc.lock_server_to_respond_y:
         out["RESPOND_Y"] = preset["respond_y"]

@@ -49,6 +49,14 @@ def test_native_sample_roundtrip(tmp_path):
     assert read_json(output) == raw
 
 
+def test_empty_config_defaults():
+    doc = normalize_baah_config({})
+    assert doc.server_type == "GLOBAL"
+    assert doc.event_auto_quest is True
+    assert doc.buy_ap_max_price == 30
+    assert doc.buy_ap_add_times == 1
+
+
 def test_contest_priorities():
     defaults = normalize_baah_config({})
     assert (defaults.contest_level_priority, defaults.contest_rank_priority) == (10, 10)
@@ -117,9 +125,39 @@ def test_zero_sweeps_and_reverse_stages_roundtrip():
     assert normalize_baah_config(out) == doc
 
 
+@pytest.mark.parametrize(
+    "server", ["JP", "GLOBAL", "CN", "CN_BILI", "PC_STEAM_EN", "PC_EXE_JP"]
+)
+def test_legacy_activity_infers_server_without_replacing_paths(server):
+    raw = {
+        "ACTIVITY_PATH": SERVER_PRESETS[server]["activity_path"],
+        "PIC_PATH": "./custom",
+    }
+    doc = normalize_baah_config(raw)
+    assert doc.server_type == server
+    doc.cafe_collect = False
+    out = merge_baah_config(raw, doc)
+    assert out["SERVER_TYPE"] == server
+    assert out["CAFE_COLLECT"] is False
+    assert out["PIC_PATH"] == raw["PIC_PATH"]
+    assert out["ACTIVITY_PATH"] == raw["ACTIVITY_PATH"]
+
+
+@pytest.mark.parametrize("alias", ["STEAM", "STEAM_EN"])
+def test_steam_alias_keeps_custom_paths(alias):
+    raw = {"SERVER_TYPE": alias, "PIC_PATH": "custom", "ACTIVITY_PATH": "custom.exe"}
+    out = merge_baah_config(raw, normalize_baah_config(raw))
+    assert out["SERVER_TYPE"] == "PC_" + alias
+    assert out["PIC_PATH"] == raw["PIC_PATH"]
+    assert out["ACTIVITY_PATH"] == raw["ACTIVITY_PATH"]
+
+
 @pytest.mark.parametrize("server", SERVER_PRESETS)
 def test_server_changes_and_active_pipeline(server):
     raw = {
+        "SERVER_TYPE": "CN" if server != "CN" else "JP",
+        "PIC_PATH": "./custom",
+        "ACTIVITY_PATH": "custom.exe",
         "RESPOND_Y": 33,
         "TASK_ORDER_GROUP": {
             "ACTIVATE_IND": 1,
@@ -138,6 +176,16 @@ def test_server_changes_and_active_pipeline(server):
     assert out["TASK_ORDER"] == ["制造"] and out["TASK_ACTIVATE"] == [False]
     doc.lock_server_to_respond_y = False
     assert merge_baah_config(raw, doc)["RESPOND_Y"] == 33
+
+
+@pytest.mark.parametrize("side", ["LEFT", "MIDDLE", "RIGHT"])
+def test_grand_assault_stops_at_seven(side):
+    key = f"AUTO_GRAND_ASSAULT_{side}_LEVEL"
+    doc = normalize_baah_config({"AUTO_ASSAULT_LEVEL": 8, key: 7})
+    assert doc.assault_level == 8
+    assert getattr(doc, f"grand_assault_{side.lower()}_level") == 7
+    with pytest.raises(ValueError):
+        normalize_baah_config({key: 8})
 
 
 @pytest.mark.parametrize(
@@ -246,7 +294,7 @@ async def test_shared_directory_lock(installation, shared_script):
     ticket = await shared_script.lock_x()
     try:
         with pytest.raises(RuntimeError, match="托管正在运行"):
-            await service.save_config(uid, name, doc)
+            await service.save_config(uid, name, doc, base_config=doc)
         with pytest.raises(RuntimeError, match="托管正在运行"):
             await service.rename_config(uid, name, "新文件")
         with pytest.raises(RuntimeError, match="托管正在运行"):
@@ -312,8 +360,8 @@ async def test_editor_api(installation, tmp_path):
             "TARGET_PORT",
             "TARGET_IP_PATH",
         }
-        config = detail["config"]
-        config["server_type"] = "PC_EXE_JP"
+        base = detail["config"]
+        config = {**base, "server_type": "PC_EXE_JP"}
         file = folder / "共享.json"
         unknown = {
             "TARGET_PORT": 123,
@@ -322,7 +370,7 @@ async def test_editor_api(installation, tmp_path):
             "EXAM_LEVEL": 2,
         }
         file.write_text(json.dumps({**read_json(file), **unknown}), encoding="utf8")
-        save = {**params, "config": config}
+        save = {**params, "config": config, "baseConfig": base}
         assert (await client.put("/configs/共享", json=save)).json()["code"] == 200
         assert (await client.put("/configs/bad", json=save)).json()["code"] == 400
         assert bad.read_bytes() == b"{"
@@ -348,13 +396,38 @@ async def test_editor_api(installation, tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_stale_editor_save_preserves_external_changes(installation, tmp_path):
+    service, _, uid = installation
+    await service.create_config(uid, "blank", "共享")
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_baah_config_service] = lambda: service
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        path = "/configs/共享"
+        base = (await client.get(path, params={"scriptId": uid})).json()["config"]
+        assert base["buy_ap_add_times"] == 1
+        draft = {**base, "cafe_collect": False}
+        save = {"scriptId": uid, "config": draft}
+        assert (await client.put(path, json=save)).status_code == 422
+        file = tmp_path / "BAAH_CONFIGS" / "共享.json"
+        write_json(file, {**read_json(file), "BUY_AP_ADD_TIMES": 0})
+        external = file.read_bytes()
+        result = (await client.put(path, json={**save, "baseConfig": base})).json()
+        assert result["code"] == 409 and result["status"] == "error"
+        assert "已被外部修改" in result["message"]
+        assert file.read_bytes() == external
+
+
+@pytest.mark.asyncio
 async def test_edit_locks(installation, tmp_path):
     service, script, uid = installation
     name = await service.create_config(uid, "blank")
     doc = service.get_config(uid, name)["config"]
     async with update_files.directory_lock(tmp_path.resolve()):
         with pytest.raises(RuntimeError):
-            await service.save_config(uid, name, doc)
+            await service.save_config(uid, name, doc, base_config=doc)
         with pytest.raises(RuntimeError):
             await service.rename_config(uid, name, "new")
     ticket = await script.lock_x()
@@ -366,18 +439,17 @@ async def test_edit_locks(installation, tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_rename_without_account_changes_and_collision(installation):
+async def test_rename_collision(installation):
     service, script, uid = installation
     await service.create_config(uid, "blank", "共享")
     await service.create_config(uid, "recommended", "占用")
     with pytest.raises(ValueError):
         await service.rename_config(uid, "共享", "占用")
-    await service.rename_config(uid, "共享", "新文件", update_accounts=False)
     assert [u.info.config_name for u in script.users.values()] == [
         "共享.json",
         "共享.json",
     ]
-    assert "新文件" in service.get_config_names(uid)
+    assert set(service.get_config_names(uid)) == {"共享", "占用"}
 
 
 @pytest.mark.asyncio

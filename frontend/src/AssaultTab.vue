@@ -45,7 +45,11 @@ const sides = ['left', 'middle', 'right'] as const
     <div class="line">
       <template v-for="side in sides" :key="side">
         {{ t('panel.' + side) }}
-        <Select class="grow" v-model:value="doc[`grand_assault_${side}_level`]" :options="levels" />
+        <Select
+          class="grow"
+          v-model:value="doc[`grand_assault_${side}_level`]"
+          :options="levels.slice(0, 7)"
+        />
       </template>
     </div>
     <div class="line">
