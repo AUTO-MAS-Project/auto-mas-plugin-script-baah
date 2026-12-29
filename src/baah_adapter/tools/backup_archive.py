@@ -41,7 +41,7 @@ mas 池当前只有元字段（配置来源/覆写常规配置/配置文件名�
 预留（恢复即回填）。
 
 预览：native 反读关键字段（目标设备/串号直连/托管键取值/任务编排
-``TASK_ORDER``+``TASK_ACTIVATE``），扁平 JSON 结构稳定可读；mas 为分区行。
+当前激活的 ``TASK_ORDER_GROUP``，兼容旧 ``TASK_ORDER``+``TASK_ACTIVATE``），mas 为分区行。
 账号类敏感值不存在于 BAAH 配置
 顶层（账号在任务子配置里，不归本池），无需脱敏。
 
@@ -331,8 +331,8 @@ def build_native_preview(config_dir: Path, user_id: str, ts: str) -> dict:
     """native 池预览：反读备份内账号配置关键字段（扁平 JSON 结构稳定可读）。
 
     反读范围：目标设备（IP:端口 / 串号直连）、BAAH 行为键（自动关闭等）、
-    任务编排（``TASK_ORDER`` + ``TASK_ACTIVATE`` 对位合成「已启用任务」，
-    实测结构，缺任一键则降级不反读）；其余内部字段不进预览。软件配置
+    任务编排（当前激活的 ``TASK_ORDER_GROUP``，兼容无新组的旧配置，
+    缺必要字段则不反读）；其余内部字段不进预览。软件配置
     单列日志开关一行。
 
     账号配置文件名取备份内实际存在的 json（与当前 ConfigName 无关）——
@@ -387,22 +387,8 @@ def build_native_preview(config_dir: Path, user_id: str, ts: str) -> dict:
         if behavior_rows:
             detail_groups.append({"name": "BAAH 行为", "rows": behavior_rows})
 
-        # 任务编排 = TASK_ORDER（顺序）+ TASK_ACTIVATE（启用布尔，与顺序对位）；
-        # 任一缺失则不反读（旧版配置结构差异，降级不臆造）
-        task_order = data.get("TASK_ORDER")
-        task_activate = data.get("TASK_ACTIVATE")
-        if (
-            isinstance(task_order, list)
-            and task_order
-            and isinstance(task_activate, list)
-        ):
-            enabled_tasks = [
-                str(name)
-                for i, name in enumerate(task_order)
-                if isinstance(name, str)
-                and name
-                and (i < len(task_activate) and bool(task_activate[i]))
-            ]
+        enabled_tasks = _enabled_backup_tasks(data)
+        if enabled_tasks is not None:
             rows.append(
                 {"key": "已启用任务", "value": "、".join(enabled_tasks) or "无"}
             )
@@ -436,6 +422,47 @@ def build_native_preview(config_dir: Path, user_id: str, ts: str) -> dict:
             {"name": "details", "label": "配置详情", "groups": detail_groups}
         )
     return {"sections": sections}
+
+
+def _enabled_backup_tasks(data: dict) -> list[str] | None:
+    """按 BAAH 当前激活的任务组生成预览；只有旧配置没有任务组时才读旧字段。"""
+    modern = "TASK_ORDER_GROUP" in data
+    if modern:
+        group = data["TASK_ORDER_GROUP"]
+        if not isinstance(group, dict):
+            return None
+        pipelines = group.get("ALL_PIPELINES")
+        active = group.get("ACTIVATE_IND")
+        if not (
+            isinstance(pipelines, list)
+            and isinstance(active, int)
+            and -len(pipelines) <= active < len(pipelines)
+        ):
+            return None
+        selected = pipelines[active]
+        if not isinstance(selected, dict):
+            return None
+        task_order = selected.get("TASK_PIPELINE")
+        task_activate = selected.get("TASK_ONOFF")
+    else:
+        task_order = data.get("TASK_ORDER")
+        task_activate = data.get("TASK_ACTIVATE")
+
+    if not isinstance(task_order, list) or not isinstance(task_activate, list):
+        return None
+    if not modern and not task_order:
+        return None
+
+    # BAAH 2.5.21 对缺少的开关补 False；执行任务时只跳过与 False 相等的值。
+    # 不修改原列表；旧版预览仍沿用原来的布尔判定。
+    return [
+        name
+        for i, name in enumerate(task_order)
+        if isinstance(name, str)
+        and name
+        and i < len(task_activate)
+        and (task_activate[i] not in (False,) if modern else bool(task_activate[i]))
+    ]
 
 
 def _managed_key_rows(data: dict) -> list[dict]:
