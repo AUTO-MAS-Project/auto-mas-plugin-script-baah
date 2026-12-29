@@ -41,7 +41,7 @@ mas 池当前只有元字段（配置来源/覆写常规配置/配置文件名�
 预留（恢复即回填）。
 
 预览：native 反读关键字段（目标设备/串号直连/托管键取值/任务编排
-``TASK_ORDER``+``TASK_ACTIVATE``），扁平 JSON 结构稳定可读；mas 为分区行。
+当前激活的 ``TASK_ORDER_GROUP``，兼容旧 ``TASK_ORDER``+``TASK_ACTIVATE``），mas 为分区行。
 账号类敏感值不存在于 BAAH 配置
 顶层（账号在任务子配置里，不归本池），无需脱敏。
 
@@ -52,11 +52,13 @@ mas 池当前只有元字段（配置来源/覆写常规配置/配置文件名�
 
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from auto_mas_core.host.utils import get_logger
 from auto_mas_core.host.utils_common_config import archive as _utils_config_archive
 
 from .config_manager import (
+    CONFIG_DIR_NAME,
     SOFTWARE_CONFIG_RELATIVE,
     resolve_config_name,
 )
@@ -177,7 +179,12 @@ def resolve_native_targets(config_dir: Path, config_name: str) -> dict[str, Path
     user_config_path = config_dir / f"{name}.json"
     if not user_config_path.is_file():
         raise FileNotFoundError(f"BAAH 配置文件不存在: {user_config_path}")
-    targets = {f"{name}.json": user_config_path}
+    user_key = f"{name}.json"
+    # 两份原生文件在不同目录；同名（含 Windows 大小写变体）时不能落在同一归档键。
+    # 普通配置继续使用原扁平格式，避免旧备份和无变化去重被影响。
+    if user_key.casefold() == _SOFTWARE_CONFIG_KEY.casefold():
+        user_key = f"{CONFIG_DIR_NAME}/{user_key}"
+    targets = {user_key: user_config_path}
     software_config_path = config_dir.parent / SOFTWARE_CONFIG_RELATIVE
     if software_config_path.is_file():
         targets[_SOFTWARE_CONFIG_KEY] = software_config_path
@@ -237,6 +244,23 @@ def get_native_backup_dir(config_dir: str | Path, user_id: str, ts: str) -> Path
     )
 
 
+def _native_user_files(files: dict[str, Path], ts: str) -> list[str]:
+    """区分账号与共享软件配置，拒绝来源不明的旧同名扁平备份。"""
+    user_files = [
+        rel
+        for rel in files
+        if rel.casefold() != _SOFTWARE_CONFIG_KEY.casefold() and rel.endswith(".json")
+    ]
+    if not user_files:
+        if any(rel.casefold() == _SOFTWARE_CONFIG_KEY.casefold() for rel in files):
+            raise ValueError(
+                f"旧备份中的账号配置与软件配置同名，无法区分，不能安全恢复: {ts}，"
+                "请重新备份当前配置或选择其他备份"
+            )
+        raise ValueError(f"备份内容为空: {ts}")
+    return user_files
+
+
 def restore_native_backup(
     config_dir: Path, config_name: str, user_id: str, ts: str
 ) -> str:
@@ -254,24 +278,31 @@ def restore_native_backup(
     config_dir = Path(config_dir)
     name = resolve_config_name(config_name)  # 当前名合法性校验（防空/防穿越）
 
+    files = _utils_config_archive.dir_files(backup_dir)
+    user_files = _native_user_files(files, ts)
+
     # 恢复前强制归档当前——「恢复前的配置」在列表里有明确的时间戳条目
     archive_native_backup(config_dir, config_name, user_id, force=True)
-
-    files = _utils_config_archive.dir_files(backup_dir)
-    user_files = [
-        rel for rel in files if rel != _SOFTWARE_CONFIG_KEY and rel.endswith(".json")
-    ]
-    if not user_files:
-        raise ValueError(f"备份内容为空: {ts}")
-    dest_user = config_dir / f"{name}.json"
-    for rel, path in files.items():
-        target = (
-            dest_user
-            if rel.endswith(".json") and rel != _SOFTWARE_CONFIG_KEY
-            else config_dir.parent / SOFTWARE_CONFIG_RELATIVE
+    # Stage the dynamic filenames, then use the host transaction to replace
+    # individual files (not their parent directories).
+    with TemporaryDirectory(prefix="baah-native-restore-") as temporary:
+        staging = Path(temporary)
+        for rel, path in files.items():
+            target = (
+                staging / "account" / f"{name}.json"
+                if rel in user_files
+                else staging / "software" / SOFTWARE_CONFIG_RELATIVE.name
+            )
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(path.read_bytes())
+        _utils_config_archive.restore_files(
+            staging,
+            config_dir,
+            dir_map={
+                "account": config_dir,
+                "software": config_dir.parent / SOFTWARE_CONFIG_RELATIVE.parent,
+            },
         )
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(path.read_bytes())
 
     archived_name = Path(user_files[0]).stem
     logger.info("BAAH 配置已恢复备份 {}（{}.json → {}.json）", ts, archived_name, name)
@@ -312,8 +343,8 @@ def build_native_preview(config_dir: Path, user_id: str, ts: str) -> dict:
     """native 池预览：反读备份内账号配置关键字段（扁平 JSON 结构稳定可读）。
 
     反读范围：目标设备（IP:端口 / 串号直连）、BAAH 行为键（自动关闭等）、
-    任务编排（``TASK_ORDER`` + ``TASK_ACTIVATE`` 对位合成「已启用任务」，
-    实测结构，缺任一键则降级不反读）；其余内部字段不进预览。软件配置
+    任务编排（当前激活的 ``TASK_ORDER_GROUP``，兼容无新组的旧配置，
+    缺必要字段则不反读）；其余内部字段不进预览。软件配置
     单列日志开关一行。
 
     账号配置文件名取备份内实际存在的 json（与当前 ConfigName 无关）——
@@ -326,11 +357,7 @@ def build_native_preview(config_dir: Path, user_id: str, ts: str) -> dict:
         raise ValueError(f"备份不存在: {ts}")
 
     files = _utils_config_archive.dir_files(backup_dir)
-    user_rels = [
-        rel for rel in files if rel != _SOFTWARE_CONFIG_KEY and rel.endswith(".json")
-    ]
-    if not user_rels:
-        raise ValueError(f"备份内容为空: {ts}")
+    user_rels = _native_user_files(files, ts)
     user_rel = user_rels[0]
     user_path = backup_dir / user_rel
     archived_name = Path(user_rel).stem
@@ -372,22 +399,8 @@ def build_native_preview(config_dir: Path, user_id: str, ts: str) -> dict:
         if behavior_rows:
             detail_groups.append({"name": "BAAH 行为", "rows": behavior_rows})
 
-        # 任务编排 = TASK_ORDER（顺序）+ TASK_ACTIVATE（启用布尔，与顺序对位）；
-        # 任一缺失则不反读（旧版配置结构差异，降级不臆造）
-        task_order = data.get("TASK_ORDER")
-        task_activate = data.get("TASK_ACTIVATE")
-        if (
-            isinstance(task_order, list)
-            and task_order
-            and isinstance(task_activate, list)
-        ):
-            enabled_tasks = [
-                str(name)
-                for i, name in enumerate(task_order)
-                if isinstance(name, str)
-                and name
-                and (i < len(task_activate) and bool(task_activate[i]))
-            ]
+        enabled_tasks = _enabled_backup_tasks(data)
+        if enabled_tasks is not None:
             rows.append(
                 {"key": "已启用任务", "value": "、".join(enabled_tasks) or "无"}
             )
@@ -421,6 +434,47 @@ def build_native_preview(config_dir: Path, user_id: str, ts: str) -> dict:
             {"name": "details", "label": "配置详情", "groups": detail_groups}
         )
     return {"sections": sections}
+
+
+def _enabled_backup_tasks(data: dict) -> list[str] | None:
+    """按 BAAH 当前激活的任务组生成预览；只有旧配置没有任务组时才读旧字段。"""
+    modern = "TASK_ORDER_GROUP" in data
+    if modern:
+        group = data["TASK_ORDER_GROUP"]
+        if not isinstance(group, dict):
+            return None
+        pipelines = group.get("ALL_PIPELINES")
+        active = group.get("ACTIVATE_IND")
+        if not (
+            isinstance(pipelines, list)
+            and isinstance(active, int)
+            and -len(pipelines) <= active < len(pipelines)
+        ):
+            return None
+        selected = pipelines[active]
+        if not isinstance(selected, dict):
+            return None
+        task_order = selected.get("TASK_PIPELINE")
+        task_activate = selected.get("TASK_ONOFF")
+    else:
+        task_order = data.get("TASK_ORDER")
+        task_activate = data.get("TASK_ACTIVATE")
+
+    if not isinstance(task_order, list) or not isinstance(task_activate, list):
+        return None
+    if not modern and not task_order:
+        return None
+
+    # BAAH 2.5.21 对缺少的开关补 False；执行任务时只跳过与 False 相等的值。
+    # 不修改原列表；旧版预览仍沿用原来的布尔判定。
+    return [
+        name
+        for i, name in enumerate(task_order)
+        if isinstance(name, str)
+        and name
+        and i < len(task_activate)
+        and (task_activate[i] not in (False,) if modern else bool(task_activate[i]))
+    ]
 
 
 def _managed_key_rows(data: dict) -> list[dict]:

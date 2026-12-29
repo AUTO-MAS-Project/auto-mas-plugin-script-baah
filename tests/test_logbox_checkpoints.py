@@ -32,6 +32,22 @@ def pipeline():
     return pipeline
 
 
+@pytest.mark.parametrize("marker", ["运行任务", "start running tasks"])
+def test_round_start_requires_exact_native_info_line(pipeline, marker):
+    pipeline.feed("2.5.21 - 03:00 - INFO : 执行任务EnterGame")
+    for line in [
+        f"INFO : {marker}",
+        f"2.5.21 - 03:00 - WARN : {marker}",
+        f"2.5.21 - 03:00 - INFO : Previous {marker}",
+        f"2.5.21 - 03:00 - INFO : {marker} ...",
+    ]:
+        pipeline.feed(line)
+    pipeline.feed("2.5.21 - 03:01 - INFO : 执行任务Loginin")
+    pipeline.feed("2.5.21 - 03:02 - INFO : 任务Loginin执行结束")
+    pipeline.feed("2.5.21 - 03:03 - INFO : 任务EnterGame执行结束")
+    assert [entry.text for entry in pipeline.finish()] == ["✅ 成功: 登录游戏"]
+
+
 @pytest.mark.parametrize(
     "lines",
     [
@@ -247,11 +263,14 @@ async def test_statistics_report_details(tmp_path, monkeypatch, with_details):
     published.assert_awaited_once()
     kwargs = build.call_args.kwargs
     assert kwargs["result_label"] == "BAAH 执行结果"
-    assert kwargs["message"]["user_result"] == "代理任务全部完成"
+    assert "result_block_body" not in kwargs["message"]
+    assert "text_result" not in kwargs
+    expected = "代理任务全部完成"
     if with_details:
-        details = "07:59 -  成功：登录游戏\n08:00 -  成功：咖啡馆"
-        assert kwargs["text_result"] == f"代理任务全部完成\n{details}"
-        assert kwargs["message"]["result_block_body"] == details
-    else:
-        assert kwargs["text_result"] == "代理任务全部完成"
-        assert "result_block_body" not in kwargs["message"]
+        expected += "\n07:59 -  成功：登录游戏\n08:00 -  成功：咖啡馆"
+    assert kwargs["message"]["user_result"] == expected
+    payload = published.await_args.kwargs["payload"]
+    assert payload.text.endswith(f"BAAH 执行结果: {expected}\n\n")
+    html = payload.html.resolve()
+    assert expected in html
+    assert "一条龙分步结果" not in html

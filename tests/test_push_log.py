@@ -18,6 +18,41 @@ def push_log():
         return SimpleNamespace(**runpy.run_path(str(path)))
 
 
+def test_round_start_discards_unfinished_context_but_keeps_results(push_log):
+    assert push_log.baah_resolve(
+        [
+            ("normal", "✅ 成功: Attendance", 1),
+            ("normal", "EnterGame", 2),
+            ("normal", "Loginin", 3),
+            ("normal", "❌ 运行出错: 旧轮错误", 4),
+            ("normal", push_log._ROUND_START_MARK, 5),
+            ("normal", "EnterGame", 6),
+            ("normal", "✅ 成功: EnterGame", 7),
+            ("normal", "InCafe", 8),
+            ("normal", "✅ 成功: InCafe", 9),
+            ("normal", "⏭ 跳过: InContest", 10),
+        ]
+    ) == [
+        ("normal", "✅ 成功: 长期签到", 1),
+        ("normal", "✅ 成功: 登录游戏", 7),
+        ("normal", "✅ 成功: 咖啡馆", 9),
+        ("normal", "⏭ 跳过: 战术大赛", 10),
+    ]
+
+
+def test_round_start_breaks_postcondition_error_association(push_log):
+    assert push_log.baah_resolve(
+        [
+            ("normal", "❌ 后置条件不成立或超时: InCafe", 1),
+            ("normal", push_log._ROUND_START_MARK, 2),
+            ("normal", "❌ 运行出错: 新轮错误", 3),
+        ]
+    ) == [
+        ("normal", "❌ 失败: 咖啡馆（后置条件不成立或超时）", 1),
+        ("normal", "❌ 失败: 新轮错误", 3),
+    ]
+
+
 def test_resolve_translates_after_matching_tasks(push_log):
     assert push_log.baah_resolve(
         [
