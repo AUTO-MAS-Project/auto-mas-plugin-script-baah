@@ -52,6 +52,7 @@ mas 池当前只有元字段（配置来源/覆写常规配置/配置文件名�
 
 import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from auto_mas_core.host.utils import get_logger
 from auto_mas_core.host.utils_common_config import archive as _utils_config_archive
@@ -282,15 +283,26 @@ def restore_native_backup(
 
     # 恢复前强制归档当前——「恢复前的配置」在列表里有明确的时间戳条目
     archive_native_backup(config_dir, config_name, user_id, force=True)
-    dest_user = config_dir / f"{name}.json"
-    for rel, path in files.items():
-        target = (
-            dest_user
-            if rel in user_files
-            else config_dir.parent / SOFTWARE_CONFIG_RELATIVE
+    # Stage the dynamic filenames, then use the host transaction to replace
+    # individual files (not their parent directories).
+    with TemporaryDirectory(prefix="baah-native-restore-") as temporary:
+        staging = Path(temporary)
+        for rel, path in files.items():
+            target = (
+                staging / "account" / f"{name}.json"
+                if rel in user_files
+                else staging / "software" / SOFTWARE_CONFIG_RELATIVE.name
+            )
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(path.read_bytes())
+        _utils_config_archive.restore_files(
+            staging,
+            config_dir,
+            dir_map={
+                "account": config_dir,
+                "software": config_dir.parent / SOFTWARE_CONFIG_RELATIVE.parent,
+            },
         )
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(path.read_bytes())
 
     archived_name = Path(user_files[0]).stem
     logger.info("BAAH 配置已恢复备份 {}（{}.json → {}.json）", ts, archived_name, name)
