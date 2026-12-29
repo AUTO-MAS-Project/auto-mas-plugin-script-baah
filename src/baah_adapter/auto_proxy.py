@@ -37,6 +37,7 @@ from functools import partial
 from pathlib import Path
 
 from auto_mas_core import AutoProxyWorker
+from auto_mas_core.host.config import config_manager
 from auto_mas_core.host.core import Notify, Publisher
 from auto_mas_core.host.core_notify_task_content import build_script_statistics_payload
 from auto_mas_core.host.models_notification import LocalNotice
@@ -297,12 +298,15 @@ class AutoProxyTask(AutoProxyWorker):
 
         ## 每日重置：跨天后代理次数归零，账号标签里的「任务」状态才会重新变成
         ## 「未代理」（通用脚本同一套口径）
-        curdate = datetime.now(tz=UTC4).strftime("%Y-%m-%d")
-        if self.user_config.data.last_proxy_date.strftime("%Y-%m-%d") != curdate:
-            self.user_config.data.last_proxy_date = datetime.now(tz=UTC4)
-            await self.user_config.commit()
-            self.user_config.data.proxy_times = 0
-            await self.user_config.commit()
+        now = datetime.now(tz=UTC4)
+        if self.user_config.data.last_proxy_date.strftime("%Y-%m-%d") != now.strftime(
+            "%Y-%m-%d"
+        ):
+            # The new day and its counter must be persisted together on cancellation.
+            async with config_manager.transaction():
+                self.user_config.data.last_proxy_date = now
+                self.user_config.data.proxy_times = 0
+                await self.user_config.commit()
 
         self.check_result = await self._check_installation()
         if self.check_result != "Pass":
