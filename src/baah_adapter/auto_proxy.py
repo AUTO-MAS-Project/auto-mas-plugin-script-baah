@@ -732,16 +732,19 @@ class AutoProxyTask(AutoProxyWorker):
         if self.run_complete:
             ## 与通用脚本同一套口径：当天首次成功才递减剩余天数，代理次数始终累加。
             ## 不更新的话账号标签会一直停在「任务：未代理」、剩余天数也不减
-            if (
-                self.user_config.data.proxy_times == 0
-                and self.user_config.info.remained_day != -1
-            ):
-                self.user_config.info.remained_day = (
-                    self.user_config.info.remained_day - 1
+            # Count the successful run and its first-success charge together.
+            async with config_manager.transaction():
+                if (
+                    self.user_config.data.proxy_times == 0
+                    and self.user_config.info.remained_day != -1
+                ):
+                    self.user_config.info.remained_day = (
+                        self.user_config.info.remained_day - 1
+                    )
+                self.user_config.data.proxy_times = (
+                    self.user_config.data.proxy_times + 1
                 )
                 await self.user_config.commit()
-            self.user_config.data.proxy_times = self.user_config.data.proxy_times + 1
-            await self.user_config.commit()
 
         history_records = []
         for t, log_item in self.user_info.iter_history_logs():
