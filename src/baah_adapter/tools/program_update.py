@@ -275,7 +275,16 @@ async def prepare_update(
         timeout=1800,
         progress=progress,
     )
-    await script_install.run_worker(verify_package, destination, size, digest)
+    try:
+        await script_install.run_worker(verify_package, destination, size, digest)
+    except (ValueError, zipfile.BadZipFile) as error:
+        # The transfer has finished; this rejected package cannot be used.
+        # Do not discard partial downloads or a cancelled verifier.
+        try:
+            shutil.rmtree(destination.parent)
+        except OSError as cleanup_error:
+            error.add_note(f"Failed to remove rejected download: {cleanup_error}")
+        raise
     if recovery_receipt is not None:
         verify_recovery_receipt(root, recovery_receipt)
     return PreparedUpdate(root, baseline, target, destination, size, digest)
