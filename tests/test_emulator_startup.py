@@ -1,3 +1,4 @@
+import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -64,3 +65,76 @@ async def test_start_uses_the_device_passed_to_the_worker(
     else:
         failure.assert_awaited_once()
     assert (expander._opened_dispatch_worker is worker) is expected_record
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["private", "ordinary", "env_error", "launch_error"])
+async def test_baah_launch_forwards_selected_device_process_environment(
+    tmp_path, monkeypatch, case
+):
+    root = TaskItem()
+    await root.activate()
+    sid = root.scripts.add(
+        TaskScriptItem, payload={"info": {"script_id": str(uuid4())}}
+    )
+    await root.scripts.commit()
+    script = root.scripts[sid]
+    uid = script.users.add(
+        TaskUserItem, payload={"info": {"user_id": str(uuid4()), "name": "test"}}
+    )
+    await script.users.commit()
+    executable = tmp_path / "BAAH.exe"
+    executable.touch()
+    config = BAAHConfig(script={"baah_path": executable})
+    account = BAAHUserConfig()
+    await config.activate()
+    await account.activate()
+    parent = SimpleNamespace(device_uid=uuid4())
+    selected = SimpleNamespace(device_uid=uuid4())
+    expander = BAAHExpander(script, config, device=parent)
+    expander._user_device = selected
+    worker = expander.build_worker(script.users[uid], account, device=selected)
+    worker.user_config_path = tmp_path / "fixture.json"
+    private_env = {
+        "ANDROID_ADB_SERVER_PORT": "32222",
+        "ADB_LOCAL_TRANSPORT_MAX_PORT": "5554",
+        "FIXTURE_KEEP": "preserved",
+    }
+    expected = None if case == "ordinary" else private_env
+    env_error = RuntimeError("environment unavailable")
+    launch_error = RuntimeError("process start failed")
+    emulator = SimpleNamespace(
+        process_env=AsyncMock(
+            return_value=expected,
+            side_effect=env_error if case == "env_error" else None,
+        )
+    )
+    monkeypatch.setattr(AutoProxyTask, "emulator", property(lambda _: emulator))
+    open_process = AsyncMock(
+        side_effect=launch_error if case == "launch_error" else None
+    )
+    worker.process_manager = SimpleNamespace(open_process=open_process)
+    failure = AsyncMock()
+    monkeypatch.setattr(worker, "handle_pre_script_error", failure)
+    # Stop after the real launch call, before the BAAH log-wait loop.
+    stop_after_launch = AsyncMock(side_effect=asyncio.CancelledError)
+    monkeypatch.setattr(type(worker.script_info), "set_log", stop_after_launch)
+
+    if case in ("env_error", "launch_error"):
+        await worker._run_launched()
+        failure.assert_awaited_once()
+        assert failure.await_args.args[1] is (
+            env_error if case == "env_error" else launch_error
+        )
+        assert not worker._replay.started
+    else:
+        with pytest.raises(asyncio.CancelledError):
+            await worker._run_launched()
+        failure.assert_not_awaited()
+        assert worker._replay.started
+
+    emulator.process_env.assert_awaited_once_with(str(selected.device_uid))
+    if case == "env_error":
+        open_process.assert_not_awaited()
+    else:
+        open_process.assert_awaited_once_with(executable, "fixture.json", env=expected)
