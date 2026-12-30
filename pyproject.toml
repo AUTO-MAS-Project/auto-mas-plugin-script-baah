@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "auto-mas-baah-adapter"
-version = "2.0.5"
+version = "2.0.6"
 description = "BAAH specialized script adapter for AUTO-MAS"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -16,7 +16,7 @@ dependencies = ["auto-mas-core>=5.10.0b4,<5.11"]
 
 [project.urls]
 Repository = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-baah"
-Changelog = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-baah/blob/dev/CHANGELOG.md"
+Changelog = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-baah/blob/main/CHANGELOG.md"
 Issues = "https://github.com/AUTO-MAS-Project/auto-mas-plugin-script-baah/issues"
 
 [tool.setuptools.packages.find]
