@@ -21,7 +21,7 @@
 </p>
 
 <!-- maintainers:start -->
-**主要负责人**　[@jinghero](https://github.com/jinghero)
+**主要负责人**　[@beichen24a1](https://github.com/beichen24a1)
 <!-- maintainers:end -->
 
 ## 功能介绍
