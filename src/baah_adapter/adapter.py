@@ -25,4 +25,5 @@ class BAAHAdapter(ScriptAdapterPlugin):
         supported_modes=(TaskMode.AUTO_PROXY,),
         activity_game="bluearchive",
         restore_pools=tuple(RESTORE_POOLS),
+        supports_mod_avd=True,
     )

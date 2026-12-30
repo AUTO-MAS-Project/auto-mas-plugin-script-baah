@@ -43,6 +43,7 @@ from auto_mas_core.host.core_notify_task_content import build_script_statistics_
 from auto_mas_core.host.models_notification import LocalNotice
 from auto_mas_core.host.models_schema import HistoryWrite, WSTaskNoticeData
 from auto_mas_core.host.models_task import LogRecord
+from auto_mas_core.host.task_emulator_core import script_process_env
 from auto_mas_core.host.task_game import game_device_id
 from auto_mas_core.host.task_run_flow import begin_attempt, operation, point
 from auto_mas_core.host.utils import (
@@ -377,7 +378,8 @@ class AutoProxyTask(AutoProxyWorker):
             with operation(self, "start_game"):
                 # [即将移除][兼容旧专项] 仅转发显式传入的 handle，不申请或释放设备。
                 device_info = await self.emulator.open(
-                    str(game_device_id(self.user_config, device=self.device))
+                    str(game_device_id(self.user_config, device=self.device)),
+                    allow_mod_avd=True,
                 )
         except Exception as e:
             logger.opt(exception=True).warning(f"启动模拟器失败: {e}")
@@ -500,7 +502,14 @@ class AutoProxyTask(AutoProxyWorker):
 
         try:
             with operation(self, "start_script"):
-                await self.process_manager.open_process(self.baah_path, config_name)
+                await self.process_manager.open_process(
+                    self.baah_path,
+                    config_name,
+                    env=await script_process_env(
+                        self.emulator,
+                        game_device_id(self.user_config, device=self.device),
+                    ),
+                )
                 self._replay.started = True
         except Exception as e:
             logger.opt(exception=True).warning(f"启动 BAAH 进程失败: {e}")
