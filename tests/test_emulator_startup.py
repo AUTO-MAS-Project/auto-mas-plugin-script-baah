@@ -57,7 +57,7 @@ async def test_start_uses_the_device_passed_to_the_worker(
     monkeypatch.setattr(worker, "handle_pre_script_error", failure)
 
     assert await worker._ensure_emulator_online() is open_success
-    emulator.open.assert_awaited_once_with(str(device.device_uid))
+    emulator.open.assert_awaited_once_with(str(device.device_uid), allow_mod_avd=True)
     if open_success:
         assert worker.emulator_adb_address == "127.0.0.1:5555"
         failure.assert_not_awaited()
