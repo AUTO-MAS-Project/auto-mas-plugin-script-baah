@@ -812,6 +812,10 @@ class AutoProxyTask(AutoProxyWorker):
                 else self.user_info.status
             ),
         }
+        task_details = _push_log.format_statistics_details(self.push_log)
+        if task_details:
+            statistics["user_result"] = f"{statistics['user_result']}\n{task_details}"
+
         success_symbol = "√" if self.run_complete else "X"
         title = (
             f"{datetime.now().strftime('%m-%d')} |{success_symbol}|  "
@@ -821,7 +825,9 @@ class AutoProxyTask(AutoProxyWorker):
         try:
             await Notify.push_statistics_report(
                 payload=build_script_statistics_payload(
-                    title=title, message=statistics, result_label="BAAH 执行结果"
+                    title=title,
+                    message=statistics,
+                    result_label="BAAH 执行结果",
                 ),
                 user_config=self.user_config,
                 task_info=self.task_info,
@@ -880,6 +886,7 @@ class AutoProxyTask(AutoProxyWorker):
                 pipeline.add_rule(*rule)
             source = LogSource(path, start_from_end=True, rotated_name=rotated_name)
             source.open()
+            self._log_collect_start_time = datetime.now().astimezone()
             self._log_source = source
             self._log_pipeline = pipeline
         except Exception:
@@ -918,8 +925,10 @@ class AutoProxyTask(AutoProxyWorker):
                 )
 
                 def read():
-                    for line in source.read_new():
-                        pipeline.feed(line, timestamp=time.time())
+                    for line, timestamp in _push_log.iter_timestamped_lines(
+                        source.read_new(), self._log_collect_start_time
+                    ):
+                        pipeline.feed(line, timestamp=timestamp)
                     return pipeline.finish()
 
                 entries = await asyncio.to_thread(read)
