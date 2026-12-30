@@ -5,7 +5,18 @@
       "web": {
         "entry": "account.js",
         "panelApi": 2,
-        "styles": ["account.css"]
+        "styles": [
+          "account.css"
+        ]
+      }
+    },
+    "configs": {
+      "web": {
+        "entry": "configs.js",
+        "panelApi": 2,
+        "styles": [
+          "configs.css"
+        ]
       }
     }
   },

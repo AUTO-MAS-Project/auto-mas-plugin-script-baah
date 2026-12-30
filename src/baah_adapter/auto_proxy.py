@@ -37,11 +37,13 @@ from functools import partial
 from pathlib import Path
 
 from auto_mas_core import AutoProxyWorker
+from auto_mas_core.host.config import config_manager
 from auto_mas_core.host.core import Notify, Publisher
 from auto_mas_core.host.core_notify_task_content import build_script_statistics_payload
 from auto_mas_core.host.models_notification import LocalNotice
 from auto_mas_core.host.models_schema import HistoryWrite, WSTaskNoticeData
 from auto_mas_core.host.models_task import LogRecord
+from auto_mas_core.host.task_emulator_core import script_process_env
 from auto_mas_core.host.task_game import game_device_id
 from auto_mas_core.host.task_run_flow import begin_attempt, operation, point
 from auto_mas_core.host.utils import (
@@ -297,12 +299,15 @@ class AutoProxyTask(AutoProxyWorker):
 
         ## 每日重置：跨天后代理次数归零，账号标签里的「任务」状态才会重新变成
         ## 「未代理」（通用脚本同一套口径）
-        curdate = datetime.now(tz=UTC4).strftime("%Y-%m-%d")
-        if self.user_config.data.last_proxy_date.strftime("%Y-%m-%d") != curdate:
-            self.user_config.data.last_proxy_date = datetime.now(tz=UTC4)
-            await self.user_config.commit()
-            self.user_config.data.proxy_times = 0
-            await self.user_config.commit()
+        now = datetime.now(tz=UTC4)
+        if self.user_config.data.last_proxy_date.strftime("%Y-%m-%d") != now.strftime(
+            "%Y-%m-%d"
+        ):
+            # The new day and its counter must be persisted together on cancellation.
+            async with config_manager.transaction():
+                self.user_config.data.last_proxy_date = now
+                self.user_config.data.proxy_times = 0
+                await self.user_config.commit()
 
         self.check_result = await self._check_installation()
         if self.check_result != "Pass":
@@ -373,7 +378,8 @@ class AutoProxyTask(AutoProxyWorker):
             with operation(self, "start_game"):
                 # [即将移除][兼容旧专项] 仅转发显式传入的 handle，不申请或释放设备。
                 device_info = await self.emulator.open(
-                    str(game_device_id(self.user_config, device=self.device))
+                    str(game_device_id(self.user_config, device=self.device)),
+                    allow_mod_avd=True,
                 )
         except Exception as e:
             logger.opt(exception=True).warning(f"启动模拟器失败: {e}")
@@ -496,7 +502,14 @@ class AutoProxyTask(AutoProxyWorker):
 
         try:
             with operation(self, "start_script"):
-                await self.process_manager.open_process(self.baah_path, config_name)
+                await self.process_manager.open_process(
+                    self.baah_path,
+                    config_name,
+                    env=await script_process_env(
+                        self.emulator,
+                        game_device_id(self.user_config, device=self.device),
+                    ),
+                )
                 self._replay.started = True
         except Exception as e:
             logger.opt(exception=True).warning(f"启动 BAAH 进程失败: {e}")
@@ -728,16 +741,19 @@ class AutoProxyTask(AutoProxyWorker):
         if self.run_complete:
             ## 与通用脚本同一套口径：当天首次成功才递减剩余天数，代理次数始终累加。
             ## 不更新的话账号标签会一直停在「任务：未代理」、剩余天数也不减
-            if (
-                self.user_config.data.proxy_times == 0
-                and self.user_config.info.remained_day != -1
-            ):
-                self.user_config.info.remained_day = (
-                    self.user_config.info.remained_day - 1
+            # Count the successful run and its first-success charge together.
+            async with config_manager.transaction():
+                if (
+                    self.user_config.data.proxy_times == 0
+                    and self.user_config.info.remained_day != -1
+                ):
+                    self.user_config.info.remained_day = (
+                        self.user_config.info.remained_day - 1
+                    )
+                self.user_config.data.proxy_times = (
+                    self.user_config.data.proxy_times + 1
                 )
                 await self.user_config.commit()
-            self.user_config.data.proxy_times = self.user_config.data.proxy_times + 1
-            await self.user_config.commit()
 
         history_records = []
         for t, log_item in self.user_info.iter_history_logs():
@@ -805,6 +821,10 @@ class AutoProxyTask(AutoProxyWorker):
                 else self.user_info.status
             ),
         }
+        task_details = _push_log.format_statistics_details(self.push_log)
+        if task_details:
+            statistics["user_result"] = f"{statistics['user_result']}\n{task_details}"
+
         success_symbol = "√" if self.run_complete else "X"
         title = (
             f"{datetime.now().strftime('%m-%d')} |{success_symbol}|  "
@@ -814,7 +834,9 @@ class AutoProxyTask(AutoProxyWorker):
         try:
             await Notify.push_statistics_report(
                 payload=build_script_statistics_payload(
-                    title=title, message=statistics, result_label="BAAH 执行结果"
+                    title=title,
+                    message=statistics,
+                    result_label="BAAH 执行结果",
                 ),
                 user_config=self.user_config,
                 task_info=self.task_info,
@@ -873,6 +895,7 @@ class AutoProxyTask(AutoProxyWorker):
                 pipeline.add_rule(*rule)
             source = LogSource(path, start_from_end=True, rotated_name=rotated_name)
             source.open()
+            self._log_collect_start_time = datetime.now().astimezone()
             self._log_source = source
             self._log_pipeline = pipeline
         except Exception:
@@ -911,8 +934,10 @@ class AutoProxyTask(AutoProxyWorker):
                 )
 
                 def read():
-                    for line in source.read_new():
-                        pipeline.feed(line, timestamp=time.time())
+                    for line, timestamp in _push_log.iter_timestamped_lines(
+                        source.read_new(), self._log_collect_start_time
+                    ):
+                        pipeline.feed(line, timestamp=timestamp)
                     return pipeline.finish()
 
                 entries = await asyncio.to_thread(read)

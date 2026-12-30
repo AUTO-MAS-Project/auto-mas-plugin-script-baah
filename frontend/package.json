@@ -1,0 +1,18 @@
+{
+  "name": "baah-panel",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "vue-tsc --noEmit",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.0",
+    "ant-design-vue": "^4.2.6",
+    "typescript": "~5.9.3",
+    "vite": "^7.2.0",
+    "vue": "^3.5.0",
+    "vue-tsc": "^3.2.0"
+  }
+}

@@ -29,12 +29,14 @@ MANUAL_ZH = "检测到新版本，未开启游戏包体更新，请手动更新"
 def native_line(language, action, node=""):
     templates = {
         "zh": {
+            "round": ("INFO", "运行任务"),
             "start": ("INFO", f"执行任务{node}"),
             "success": ("INFO", f"任务{node}执行结束"),
             "skip": ("WARN", f"任务{node}执行前条件不成立或超时，跳过此任务"),
             "error": ("ERROR", f"运行出错: {node}"),
         },
         "en": {
+            "round": ("INFO", "start running tasks"),
             "start": ("INFO", f"Run task {node}"),
             "success": ("INFO", f"Task {node} execution completed"),
             "skip": (
@@ -130,7 +132,7 @@ async def test_actual_bilingual_task_report(tmp_path, monkeypatch, language, out
             "2.5.21 - 03:00 - INFO : The condition before the task FakeSkip is not met or timed out, skip this task\n",
             "2.5.21 - 03:00 - INFO : Error occurred: " + SECRET + "\n",
         ]
-    expected = ["✅ 成功: EnterGame", "⏭ 跳过: CollectMails", "✅ 成功: InCafe"]
+    expected = ["✅ 成功: 登录游戏", "⏭ 跳过: 邮件", "✅ 成功: 咖啡馆"]
     stopped = outcome in {"cancelled", "cancelled_after_error"}
     if outcome == "completed":
         status = "Success!"
@@ -149,21 +151,45 @@ async def test_actual_bilingual_task_report(tmp_path, monkeypatch, language, out
             lines.append(native_line(language, "error", reason))
         status = "BAAH 正常运行中" if stopped else "BAAH 运行出错"
         terminal = "⏹ 已取消" if outcome == "cancelled" else "❌ 失败"
-        expected += [f"{terminal}: InContest", f"{terminal}: ScrollSelect"]
+        expected.append(f"{terminal}: 战术大赛")
     details, report, seen, proxy = await collect_report(
         tmp_path, monkeypatch, lines, cancelled=stopped, attempt_status=status
     )
     assert details == expected
-    assert "✅ 成功: EnterGame, InCafe" in report.result
-    assert "⏭ 跳过: CollectMails" in report.result
+    assert "✅ 成功: 登录游戏, 咖啡馆" in report.result
+    assert "⏭ 跳过: 邮件" in report.result
     if outcome != "completed":
-        assert terminal in report.result
-        assert "InContest" in report.result and "ScrollSelect" in report.result
+        assert f"{terminal}: 战术大赛" in report.result
+        assert (
+            "列表滚动选择" not in report.result and "ScrollSelect" not in report.result
+        )
     assert seen == [(proxy, "baah.task_not_ready")]
     assert report.completed_count == int(outcome == "completed")
     assert report.uncompleted_count == int(outcome != "completed")
     assert "FalseSuccess" not in report.result
     assert "FakeStart" not in report.result and "FakeSkip" not in report.result
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("language", ["zh", "en"])
+async def test_restart_discards_unfinished_tasks(tmp_path, monkeypatch, language):
+    lines = [
+        native_line(language, "round"),
+        native_line(language, "start", "EnterGame"),
+        native_line(language, "start", "Loginin"),
+        native_line(language, "round"),
+        native_line(language, "start", "EnterGame"),
+        native_line(language, "success", "EnterGame"),
+        native_line(language, "start", "InCafe"),
+        native_line(language, "success", "InCafe"),
+        native_line(language, "skip", "InContest"),
+    ]
+    details, report, seen, proxy = await collect_report(
+        tmp_path, monkeypatch, lines, cancelled=False, attempt_status="Success!"
+    )
+    assert details == ["✅ 成功: 登录游戏", "✅ 成功: 咖啡馆", "⏭ 跳过: 战术大赛"]
+    assert "❌ 失败" not in report.result
+    assert seen == [(proxy, "baah.task_not_ready")]
 
 
 @pytest.mark.asyncio
@@ -196,8 +222,8 @@ async def test_english_top_level_failure_before_task(
             True,
             False,
             [
-                "❌ 失败: InCafe（后置条件不成立或超时）",
-                "⏹ 已取消: CollectMails",
+                "❌ 失败: 咖啡馆（后置条件不成立或超时）",
+                "⏹ 已取消: 邮件",
             ],
         ),
         (
@@ -205,56 +231,47 @@ async def test_english_top_level_failure_before_task(
             False,
             True,
             [
-                "❌ 失败: InCafe（后置条件不成立或超时）",
-                "✅ 成功: CollectMails",
+                "❌ 失败: 咖啡馆（后置条件不成立或超时）",
+                "✅ 成功: 邮件",
             ],
         ),
         (
             "last_completed",
             False,
             True,
-            ["❌ 失败: InCafe（后置条件不成立或超时）"],
+            ["❌ 失败: 咖啡馆（后置条件不成立或超时）"],
         ),
         (
             "recovery_failed",
             False,
             False,
-            [
-                "❌ 失败: InCafe（后置条件不成立或超时）",
-                "❌ 失败: BAAH 运行出错（详见运行日志）",
-            ],
+            ["❌ 失败: 咖啡馆（后置条件不成立或超时）"],
         ),
         (
             "recovery_cancelled",
             True,
             False,
-            ["❌ 失败: InCafe（后置条件不成立或超时）"],
+            ["❌ 失败: 咖啡馆（后置条件不成立或超时）"],
         ),
         (
             "nested_completed",
             False,
             True,
-            [
-                "❌ 失败: InCafe（后置条件不成立或超时）",
-                "✅ 成功: EnterGame",
-            ],
+            ["✅ 成功: 登录游戏"],
         ),
         (
             "nested_recovery_failed",
             False,
             False,
-            [
-                "❌ 失败: InCafe（后置条件不成立或超时）",
-                "❌ 失败: EnterGame",
-            ],
+            ["❌ 失败: 登录游戏"],
         ),
         (
             "same_task_repeated",
             False,
             True,
-            ["❌ 失败: InCafe（后置条件不成立或超时）"],
+            ["❌ 失败: 咖啡馆（后置条件不成立或超时）"],
         ),
-        ("info_only", True, False, ["⏹ 已取消: InCafe"]),
+        ("info_only", True, False, ["⏹ 已取消: 咖啡馆"]),
     ],
 )
 async def test_bilingual_postcondition_warning(
@@ -277,9 +294,6 @@ async def test_bilingual_postcondition_warning(
     home_failure = (
         "返回主页失败" if language == "zh" else "Failed to return to home page"
     )
-    if language == "zh" and scenario == "recovery_failed":
-        # Chinese overall ERROR already preserves the native exception detail.
-        expected = [expected[0], f"❌ 失败: {recovery_error}"]
     if scenario.startswith("nested"):
         lines.append(native_line(language, "start", "EnterGame"))
     lines.append(native_line(language, "start", "InCafe"))
