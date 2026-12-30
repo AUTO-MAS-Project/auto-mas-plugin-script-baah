@@ -37,6 +37,7 @@ from functools import partial
 from pathlib import Path
 
 from auto_mas_core import AutoProxyWorker
+from auto_mas_core.host.config import config_manager
 from auto_mas_core.host.core import Notify, Publisher
 from auto_mas_core.host.core_notify_task_content import build_script_statistics_payload
 from auto_mas_core.host.models_notification import LocalNotice
@@ -297,15 +298,21 @@ class AutoProxyTask(AutoProxyWorker):
 
         ## 每日重置：跨天后代理次数归零，账号标签里的「任务」状态才会重新变成
         ## 「未代理」（通用脚本同一套口径）
-        curdate = datetime.now(tz=UTC4).strftime("%Y-%m-%d")
-        if self.user_config.data.last_proxy_date.strftime("%Y-%m-%d") != curdate:
-            self.user_config.data.last_proxy_date = datetime.now(tz=UTC4)
-            await self.user_config.commit()
-            self.user_config.data.proxy_times = 0
-            await self.user_config.commit()
+        now = datetime.now(tz=UTC4)
+        if self.user_config.data.last_proxy_date.strftime("%Y-%m-%d") != now.strftime(
+            "%Y-%m-%d"
+        ):
+            # The new day and its counter must be persisted together on cancellation.
+            async with config_manager.transaction():
+                self.user_config.data.last_proxy_date = now
+                self.user_config.data.proxy_times = 0
+                await self.user_config.commit()
 
         self.check_result = await self._check_installation()
         if self.check_result != "Pass":
+            await self.expander.record_user_state(
+                self.user_info, status="异常", reason=self.check_result
+            )
             logger.warning(f"未通过配置检查: {self.check_result}")
             await Publisher.send(
                 id=self.task_info.task_id,
@@ -377,6 +384,7 @@ class AutoProxyTask(AutoProxyWorker):
             await self.handle_pre_script_error("启动模拟器失败", e)
             return False
 
+        self.expander.record_opened_device(self)
         self.emulator_adb_address = str(device_info.adb_address or "")
         logger.success(f"模拟器已就绪, ADB 地址: {self.emulator_adb_address}")
         return True
@@ -724,16 +732,19 @@ class AutoProxyTask(AutoProxyWorker):
         if self.run_complete:
             ## 与通用脚本同一套口径：当天首次成功才递减剩余天数，代理次数始终累加。
             ## 不更新的话账号标签会一直停在「任务：未代理」、剩余天数也不减
-            if (
-                self.user_config.data.proxy_times == 0
-                and self.user_config.info.remained_day != -1
-            ):
-                self.user_config.info.remained_day = (
-                    self.user_config.info.remained_day - 1
+            # Count the successful run and its first-success charge together.
+            async with config_manager.transaction():
+                if (
+                    self.user_config.data.proxy_times == 0
+                    and self.user_config.info.remained_day != -1
+                ):
+                    self.user_config.info.remained_day = (
+                        self.user_config.info.remained_day - 1
+                    )
+                self.user_config.data.proxy_times = (
+                    self.user_config.data.proxy_times + 1
                 )
                 await self.user_config.commit()
-            self.user_config.data.proxy_times = self.user_config.data.proxy_times + 1
-            await self.user_config.commit()
 
         history_records = []
         for t, log_item in self.user_info.iter_history_logs():
