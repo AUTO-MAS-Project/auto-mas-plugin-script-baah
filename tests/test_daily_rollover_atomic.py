@@ -34,7 +34,7 @@ async def task_worker(script, account):
     return BAAHExpander(row, script).build_worker(row.users[uid], account)
 
 
-async def success(worker):
+async def success(worker, *, expected_error=None):
     worker._check_installation = AsyncMock(return_value="Pass")
     worker._prepare_run = AsyncMock()
     worker.wait_event = asyncio.Event()
@@ -48,7 +48,11 @@ async def success(worker):
     worker.run_once = AsyncMock(side_effect=run_once)
     worker.kill_managed_process = AsyncMock()
     await worker.run()
-    assert worker.run_complete and worker.error is None
+    assert worker.run_complete
+    if expected_error is None:
+        assert worker.error is None
+    else:
+        assert isinstance(worker.error, expected_error)
     worker.run_once.assert_awaited_once()
 
 
@@ -227,7 +231,7 @@ async def test_remote_worker_sends_one_acknowledged_rollover_patch(
 ):
     """The real worker bridge must not expose a date-only parent write."""
     from app.execution_session.remote_runner import RemoteL3Runner
-    from app.execution_session.rpc_bridge import Accounts
+    from remote_account_support import remote_account
 
     exe = tmp_path / "BAAH.exe"
     exe.touch()
@@ -253,24 +257,30 @@ async def test_remote_worker_sends_one_acknowledged_rollover_patch(
     sent = []
     readbacks = []
 
-    class Loopback:
-        statistics = set()
+    pending = {}
 
-        async def call(self, method, **data):
-            result = await runner.dispatch(method, data)
-            if method == "patch_user":
-                sent.append(data["patch"])
-                # Actual host apply_patch() and a committed parent readback, no mock.
-                readbacks.append(
-                    (parent.data.last_proxy_date.date(), parent.data.proxy_times)
-                )
-            return result
+    async def dispatch(method, data):
+        if method == "cfg.write":
+            from app.execution_session.config_wire import unpack
+
+            group, field = data["field"]
+            pending.setdefault(group, {})[field] = unpack(data["value"])
+        result = await runner.dispatch(method, data)
+        if method == "patch_user" or (
+            method == "cfg.end" and data["commit"] and pending
+        ):
+            sent.append(data["patch"] if method == "patch_user" else pending.copy())
+            pending.clear()
+            readbacks.append(
+                (parent.data.last_proxy_date.date(), parent.data.proxy_times)
+            )
+        return result
 
     monkeypatch.setattr(Publisher, "send", AsyncMock())
     monkeypatch.setattr(Notify, "push_statistics_report", AsyncMock())
     monkeypatch.setattr(History, "record", AsyncMock())
-    async with Accounts(Loopback(), BAAHUserConfig).open(
-        host_worker.user_info
+    async with remote_account(
+        runner, BAAHUserConfig, host_worker.user_info, dispatch, monkeypatch
     ) as local:
         worker = BAAHExpander(host_worker.script_info, script).build_worker(
             host_worker.user_info, local
