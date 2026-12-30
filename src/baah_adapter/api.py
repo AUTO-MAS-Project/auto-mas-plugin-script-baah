@@ -16,6 +16,7 @@
 #   Contact: DLmaster_361@163.com
 """托管管理：BAAH 路由与端点专用模型。"""
 
+from functools import wraps
 from pathlib import Path
 from typing import Annotated
 
@@ -29,12 +30,19 @@ from auto_mas_core.host.utils import get_logger
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from .api_service import BAAHConfigService
+from .api_service import (
+    BAAHConfigService,
+    ConfigConflictError,
+    ConfigReferencedError,
+    CreateMode,
+)
+from .config_schema import BaahEditorConfig
 
 
 def get_baah_config_service() -> BAAHConfigService:
     return BAAHConfigService(
         get_script=Config.ScriptConfig.__getitem__,
+        list_scripts=Config.ScriptConfig.values,
         template_path=Path(__file__).with_name("resources") / "recommended.json",
     )
 
@@ -113,3 +121,84 @@ async def get_baah_config_names_api(scriptId: str, service: BAAHService) -> Comb
             message=f"{type(e).__name__}: {str(e)}",
             data=[],
         )
+
+
+class CreateConfigIn(BAAHRecommendedConfigIn):
+    mode: CreateMode
+    name: str = ""
+    sourceName: str = ""
+
+
+class SaveConfigIn(BAAHRecommendedConfigIn):
+    config: BaahEditorConfig
+    baseConfig: BaahEditorConfig
+
+
+class RenameConfigIn(BAAHRecommendedConfigIn):
+    newName: str
+
+
+def _config_response(endpoint):
+    @wraps(endpoint)
+    async def call(*args, **kwargs):
+        try:
+            result = await endpoint(*args, **kwargs)
+            return {**OutBase().model_dump(), **result}
+        except ConfigConflictError as exc:
+            return OutBase(code=409, status="error", message=str(exc))
+        except ConfigReferencedError as exc:
+            return dict(
+                code=409,
+                status="error",
+                message=str(exc),
+                referencedAccounts=exc.accounts,
+            )
+        except (ValueError, KeyError, TypeError, RuntimeError) as exc:
+            return OutBase(code=400, status="error", message=str(exc))
+        except Exception as exc:
+            logger.opt(exception=True).warning(f"BAAH 配置操作失败: {exc}")
+            return OutBase(code=500, status="error", message=str(exc))
+
+    return call
+
+
+@router.get("/configs")
+@_config_response
+async def list_configs(scriptId: str, service: BAAHService):
+    return service.list_configs(scriptId)
+
+
+@router.get("/configs/{configName}")
+@_config_response
+async def get_config(scriptId: str, configName: str, service: BAAHService):
+    return service.get_config(scriptId, configName)
+
+
+@router.put("/configs/{configName}")
+@_config_response
+async def save_config(configName: str, data: SaveConfigIn, service: BAAHService):
+    await service.save_config(data.scriptId, configName, data.config, data.baseConfig)
+    return {}
+
+
+@router.post("/configs")
+@_config_response
+async def create_config(data: CreateConfigIn, service: BAAHService):
+    name = await service.create_config(
+        data.scriptId, data.mode, data.name, data.sourceName
+    )
+    return dict(configName=name)
+
+
+@router.post("/configs/{configName}/rename")
+@_config_response
+async def rename_config(configName: str, data: RenameConfigIn, service: BAAHService):
+    name = await service.rename_config(data.scriptId, configName, data.newName)
+    return dict(configName=name)
+
+
+@router.delete("/configs/{configName}")
+@_config_response
+async def delete_config(scriptId: str, configName: str, service: BAAHService):
+    await service.delete_config(scriptId, configName)
+    return {}
