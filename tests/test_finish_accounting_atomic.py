@@ -8,12 +8,12 @@ from unittest.mock import AsyncMock
 import pytest
 from app.execution_session.errors import SessionUnavailable
 from app.execution_session.remote_runner import RemoteL3Runner
-from app.execution_session.rpc_bridge import Accounts
 from app.utils import io as config_io
 from auto_mas_core import ConfigCollection, History
 from auto_mas_core.host.config import config_manager
 from auto_mas_core.host.core import Notify, Publisher
 from auto_mas_core.host.utils import UTC4
+from remote_account_support import remote_account
 from test_daily_rollover_atomic import success, task_worker
 
 from baah_adapter.config import BAAHConfig, BAAHUserConfig
@@ -98,32 +98,46 @@ async def test_finish_accounting_atomic_remote_parent(tmp_path, monkeypatch, sce
         host_worker = await task_worker(script, parent)
         runner = RemoteL3Runner(host_worker.script_info, script)
         sent, committed = [], []
+        managed_view = hasattr(runner, "config")
 
-        class Loopback:
-            statistics = set()
+        pending = {}
 
-            async def call(self, method, **data):
-                if method == "patch_user":
-                    sent.append(deepcopy(data["patch"]))
-                    if fault == "before" and len(sent) == 1:
-                        raise SessionUnavailable(
-                            "synthetic connection loss before parent commit"
+        async def dispatch(method, data):
+            if method == "cfg.write":
+                from app.execution_session.config_wire import unpack
+
+                group, field = data["field"]
+                pending.setdefault(group, {})[field] = unpack(data["value"])
+            is_commit = method == "patch_user" or (
+                method == "cfg.end" and data["commit"] and bool(pending)
+            )
+            if is_commit:
+                sent.append(
+                    deepcopy(data["patch"] if method == "patch_user" else pending)
+                )
+                pending.clear()
+                if fault == "before" and len(sent) == 1:
+                    if method == "cfg.end":
+                        await runner.dispatch(
+                            "cfg.close_owner",
+                            {"epoch": data["epoch"], "owner": data["owner"]},
                         )
-                response = await runner.dispatch(method, data)
-                if method == "patch_user":
-                    committed.append(
-                        (parent.data.proxy_times, parent.info.remained_day)
+                    raise SessionUnavailable(
+                        "synthetic connection loss before parent commit"
                     )
-                    if fault == "after" and len(sent) == 1:
-                        raise SessionUnavailable(
-                            "synthetic acknowledgement lost after parent commit"
-                        )
-                return response
+            response = await runner.dispatch(method, data)
+            if is_commit:
+                committed.append((parent.data.proxy_times, parent.info.remained_day))
+                if fault == "after" and len(sent) == 1:
+                    raise SessionUnavailable(
+                        "synthetic acknowledgement lost after parent commit"
+                    )
+            return response
 
         release_error = None
         try:
-            async with Accounts(Loopback(), BAAHUserConfig).open(
-                host_worker.user_info
+            async with remote_account(
+                runner, BAAHUserConfig, host_worker.user_info, dispatch, monkeypatch
             ) as local:
                 worker = BAAHExpander(host_worker.script_info, script).build_worker(
                     host_worker.user_info, local
@@ -175,13 +189,20 @@ async def test_finish_accounting_atomic_remote_parent(tmp_path, monkeypatch, sce
                         worker.run_once.assert_not_awaited()
                     assert not worker.run_complete
                 else:
-                    await success(worker)
+                    await success(
+                        worker,
+                        expected_error=SessionUnavailable
+                        if managed_view and fault
+                        else None,
+                    )
         except SessionUnavailable as exc:
             release_error = str(exc)
         await config_manager.flush()
-        assert (release_error is not None) == bool(fault), release_error
+        assert (release_error is not None) == (bool(fault) and not managed_view), (
+            release_error
+        )
         assert not parent.is_locked
-        return sent, committed
+        return sent, committed, managed_view
 
     fault = (
         "after"
@@ -195,14 +216,14 @@ async def test_finish_accounting_atomic_remote_parent(tmp_path, monkeypatch, sce
         if scenario in {"preflight_failure", "native_failure", "manual_stop"}
         else None
     )
-    first_sent, first_applied = await remote_run(fault, failure=failure)
+    first_sent, first_applied, managed_view = await remote_run(fault, failure=failure)
     after_one = deepcopy(saved()[str(uid)])
     first_pair = (after_one["data"]["proxy_times"], after_one["info"]["remained_day"])
     if failure:
         second_sent, second_applied = [], []
     else:
         # Verify a fresh account lease from persistent parent state, not child's cache.
-        second_sent, second_applied = await remote_run()
+        second_sent, second_applied, _ = await remote_run()
     after_two = saved()[str(uid)]
     second_pair = (after_two["data"]["proxy_times"], after_two["info"]["remained_day"])
     print(
@@ -234,8 +255,11 @@ async def test_finish_accounting_atomic_remote_parent(tmp_path, monkeypatch, sce
             }[failure]
         )
     else:
-        assert history_statuses == ["success", "success"]
-        assert pushes.await_count == 2
+        # dev2 reports a lost transport acknowledgement at the actual transaction
+        # exit, before history submission; legacy snapshot writes report on release.
+        expected_records = 1 if managed_view and fault else 2
+        assert history_statuses == ["success"] * expected_records
+        assert pushes.await_count == expected_records
     assert saved()[str(sibling_uid)] == before[str(sibling_uid)]
     for row in (after_one, after_two):
         assert row["data"]["last_proxy_date"] == original_date
@@ -251,6 +275,8 @@ async def test_finish_accounting_atomic_remote_parent(tmp_path, monkeypatch, sce
         assert second_pair == (2, 6), (
             "next successful task must not charge an already-counted day again"
         )
+        assert first_applied == [first_pair]
+        assert second_applied == [second_pair]
         assert len(first_sent) == 1
         assert first_sent[0] == {
             "info": {"remained_day": 6},
@@ -268,6 +294,8 @@ async def test_finish_accounting_atomic_remote_parent(tmp_path, monkeypatch, sce
         assert first_pair == (1, -1) and second_pair == (2, -1)
     else:
         assert first_pair == (1, 6) and second_pair == (2, 6)
+        assert first_applied == [first_pair]
+        assert second_applied == [second_pair]
         assert len(first_sent) == 1
         assert first_sent[0] == {
             "info": {"remained_day": 6},
