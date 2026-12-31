@@ -279,7 +279,21 @@ class BAAHExpander(UserExpander[BAAHConfig]):
                 adapter = BAAHInstallAdapter(
                     root, self.script_config, prepared=candidate
                 )
-                await script_install.run_worker(snapshot_original_receipts, root)
+
+                def discard_unused_archive(error: BaseException) -> None:
+                    try:
+                        shutil.rmtree(candidate.archive.parent)
+                    except OSError as cleanup_error:
+                        error.add_note(
+                            f"Failed to remove unused download: {cleanup_error}"
+                        )
+
+                try:
+                    await script_install.run_worker(snapshot_original_receipts, root)
+                except BaseException as error:
+                    # The installer has not received this archive.
+                    discard_unused_archive(error)
+                    raise
                 installation_started = False
 
                 async def install():
@@ -307,12 +321,7 @@ class BAAHExpander(UserExpander[BAAHConfig]):
                         # A verified archive not handed to the installer has
                         # no active writer, even if the old installation is busy.
                         if not installation_started:
-                            try:
-                                shutil.rmtree(candidate.archive.parent)
-                            except OSError as cleanup_error:
-                                error.add_note(
-                                    f"Failed to remove unused download: {cleanup_error}"
-                                )
+                            discard_unused_archive(error)
                         raise
                     if candidate.archive.parent.exists():
                         shutil.rmtree(candidate.archive.parent)

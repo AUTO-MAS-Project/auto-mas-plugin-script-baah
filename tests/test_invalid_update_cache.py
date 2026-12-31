@@ -263,3 +263,129 @@ async def test_blocked_managed_update_removes_only_unused_archive(
         else:
             assert calls == [] and observed == []
             assert backup.read() is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancel_after_receipt", [False, True])
+async def test_user_stop_during_receipt_snapshot_releases_complete_zip(
+    update, monkeypatch, cancel_after_receipt
+):
+    import baah_adapter.expander as mod
+
+    payload = _package()
+    update.configure(payload)
+    script_id = str(uuid4())
+    task = TaskItem()
+    await task.activate()
+    sid = task.scripts.add(
+        TaskScriptItem, payload={"info": {"script_id": script_id, "name": "BAAH"}}
+    )
+    await task.scripts.commit()
+    config = BAAHConfig(
+        script={"baah_path": update.root / "BAAH.exe"},
+        updates={"takeover_enabled": True},
+    )
+    await config.activate()
+    monkeypatch.setattr(script_install, "read_pe_architecture", lambda _: "x86_64")
+    monkeypatch.setattr(program_update, "iter_process_info", lambda _: [])
+    account = update.root / "baah_configs" / "fixture.json"
+    account.parent.mkdir()
+    account.write_bytes(b'{"keep":"account"}')
+    original_files = {
+        p: p.read_bytes()
+        for p in (
+            update.root / "BAAH.exe",
+            update.root / "DATA/CONFIGS/software_config.json",
+            account,
+        )
+    }
+    original = mod.snapshot_original_receipts
+    started = threading.Event()
+    completed = threading.Event()
+    state = []
+
+    def pause_at_snapshot(root, cancelled):
+        # Timing only: slow filesystem before/after real snapshot. Real run_worker owns cancellation.
+        if cancel_after_receipt:
+            original(root, cancelled)
+        started.set()
+        assert cancelled.wait(8)
+        try:
+            if not cancel_after_receipt:
+                original(root, cancelled)
+        finally:
+            state.append(cancelled.is_set())
+            completed.set()
+
+    monkeypatch.setattr(mod, "snapshot_original_receipts", pause_at_snapshot)
+    installs = []
+    real_install = managed_recovery.BAAHInstallAdapter.install
+
+    async def observe_install(adapter):
+        installs.append(adapter.prepared.archive)
+        return await real_install(adapter)
+
+    monkeypatch.setattr(managed_recovery.BAAHInstallAdapter, "install", observe_install)
+    expander = BAAHExpander(task.scripts[sid], config)
+
+    async def attempt():
+        try:
+            await expander._prepare_script_update()
+        finally:
+            await expander.finish()
+
+    running = asyncio.create_task(attempt())
+    try:
+        assert await asyncio.to_thread(started.wait, 8)
+        paths = _downloads(update)
+        assert (
+            len(paths) == 1
+            and (paths[0] / "BAAH2.5.21_update.zip").read_bytes() == payload
+        )
+        running.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await running
+    finally:
+        if not running.done():
+            running.cancel()
+            await asyncio.gather(running, return_exceptions=True)
+    assert completed.is_set() and state == [True]
+    assert not installs
+    assert expander._directory_lock is None
+    assert all(p.read_bytes() == b for p, b in original_files.items())
+    assert not ManagedInstallBackup(
+        update.root, script_id=script_id, script_type="BAAH"
+    ).read()
+    # Existing snapshot marker, if written, is still needed for next normal startup to settle.
+    assert (
+        managed_recovery.receipt_backup_path(update.root).exists()
+        is cancel_after_receipt
+    )
+    print(
+        "CANCEL",
+        cancel_after_receipt,
+        "zip_directories",
+        len(_downloads(update)),
+        "receipt",
+        managed_recovery.receipt_backup_path(update.root).exists(),
+        flush=True,
+    )
+    assert _downloads(update) == []
+    # A normal retry must settle the receipt and install the already-verified new package.
+    monkeypatch.setattr(mod, "snapshot_original_receipts", original)
+    expander = BAAHExpander(task.scripts[sid], config)
+    await attempt()
+    assert len(installs) == 1
+    assert expander._directory_lock is None
+    assert (update.root / "BAAH.exe").read_bytes() == b"synthetic executable payload"
+    assert str(program_update.read_version(update.root)) == "2.5.21"
+    assert account.read_bytes() == original_files[account]
+    assert not managed_recovery.receipt_backup_path(update.root).exists()
+    assert _downloads(update) == []
+    print(
+        "RETRY",
+        cancel_after_receipt,
+        "new version",
+        program_update.read_version(update.root),
+        flush=True,
+    )
