@@ -6,12 +6,18 @@ import io
 import threading
 import zipfile
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
+from auto_mas_core.host.models_task import TaskItem, TaskScriptItem
+from auto_mas_core.host.services import script_install
 from auto_mas_core.host.services_common_update_fluxdown import FluxdownResumableError
+from auto_mas_core.host.services_script_install_backup import ManagedInstallBackup
 from auto_mas_core.host.utils_common_fluxdown_cli import FluxdownCancelUnconfirmed
 
-from baah_adapter.tools import program_update
+from baah_adapter.config import BAAHConfig
+from baah_adapter.expander import BAAHExpander
+from baah_adapter.tools import managed_recovery, program_update
 
 
 def _package(*, protected=False):
@@ -197,3 +203,63 @@ async def test_cleanup_failure_preserves_original_integrity_error(update, monkey
     # Rejected bytes are retained only when filesystem cleanup fails.
     [owned] = _downloads(update)
     assert (owned / "BAAH2.5.21_update.zip").exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("install_started", [False, True])
+async def test_blocked_managed_update_removes_only_unused_archive(
+    update, monkeypatch, install_started
+):
+    payload = _package()
+    update.configure(payload)
+    script_id = str(uuid4())
+    task = TaskItem()
+    await task.activate()
+    sid = task.scripts.add(
+        TaskScriptItem,
+        payload={"info": {"script_id": script_id, "name": "BAAH"}},
+    )
+    await task.scripts.commit()
+    config = BAAHConfig(
+        script={"baah_path": update.root / "BAAH.exe"},
+        updates={"takeover_enabled": True},
+    )
+    await config.activate()
+    monkeypatch.setattr(script_install, "read_pe_architecture", lambda _: "x86_64")
+    # BAAH allows its own background ADB when inspecting a pre-existing install,
+    # but not while replacing files. Simulate this exact process identity.
+    busy = not install_started
+    adb = update.root / "tools" / "adb" / "adb.exe"
+    calls = []
+
+    def processes(_fields):
+        return [(None, {"exe": str(adb), "name": "adb.exe"})] if busy else []
+
+    async def start_install(adapter):
+        nonlocal busy
+        calls.append(adapter.prepared.archive)
+        busy = True
+        # The host cannot confirm the installer has stopped.
+        raise TimeoutError("fixture installation timed out")
+
+    monkeypatch.setattr(program_update, "iter_process_info", processes)
+    monkeypatch.setattr(managed_recovery.BAAHInstallAdapter, "install", start_install)
+    backup = ManagedInstallBackup(update.root, script_id=script_id, script_type="BAAH")
+
+    for _ in range(1 if install_started else 2):
+        expander = BAAHExpander(task.scripts[sid], config)
+        try:
+            with pytest.raises(script_install.InstallUnsafeError):
+                await expander._prepare_script_update()
+        finally:
+            await expander.finish()
+        assert expander._directory_lock is None
+        assert (update.root / "BAAH.exe").read_bytes() == b"old fixture program"
+        observed = _downloads(update)
+        if install_started:
+            assert len(calls) == 1 and observed == [calls[0].parent]
+            assert calls[0].read_bytes() == payload
+            assert backup.read()["phase"] == "timed_out"
+        else:
+            assert calls == [] and observed == []
+            assert backup.read() is None
