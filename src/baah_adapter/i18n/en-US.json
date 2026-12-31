@@ -30,6 +30,8 @@
   "plugins.baah_adapter.script.config.updates.label": "BAAH program updates",
   "plugins.baah_adapter.script.config.script.baah_path.label": "Main program path",
   "plugins.baah_adapter.script.config.script.baah_path.tip": "Full path of the BAAH main program (BAAH.exe); the program directory and its config and log directories are all derived from it",
+  "plugins.baah_adapter.script.config.script.find_installation.label": "Find installation",
+  "plugins.baah_adapter.script.config.script.find_installation.tip": "Find a running BAAH program or an existing BAAH shortcut on this computer. Fill the path only when there is one match and no existing path.",
   "plugins.baah_adapter.script.config.script.if_manage_config.label": "Manage key settings",
   "plugins.baah_adapter.script.config.script.if_manage_config.tip": "When on, this app writes the settings BAAH needs before the run (exit when finished, write logs to disk) and restores your original values afterwards. Turn off BAAH auto-starting the emulator: leave its \"emulator path\" empty and let this app start the emulator. With \"Manage key settings\" on this app blanks that field for you; if you set it to No, clear it yourself in BAAH, otherwise both sides will launch an emulator and fight over it",
   "plugins.baah_adapter.script.config.script.push_log_enabled.label": "Push task node details",

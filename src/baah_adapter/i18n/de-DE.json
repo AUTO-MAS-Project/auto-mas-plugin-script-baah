@@ -30,6 +30,8 @@
   "plugins.baah_adapter.script.config.updates.label": "BAAH-Programmaktualisierungen",
   "plugins.baah_adapter.script.config.script.baah_path.label": "Hauptprogrammpfad",
   "plugins.baah_adapter.script.config.script.baah_path.tip": "Vollständiger Pfad des Hauptprogramms BAAH (BAAH.exe); das Programmverzeichnis und seine Konfigurations- und Protokollverzeichnisse sind alle daraus abgeleitet",
+  "plugins.baah_adapter.script.config.script.find_installation.label": "Installation finden",
+  "plugins.baah_adapter.script.config.script.find_installation.tip": "Findet eine laufende BAAH-Instanz oder eine vorhandene BAAH-Verknüpfung auf diesem PC. Der Pfad wird nur bei einem eindeutigen Treffer und leerem Pfad eingetragen.",
   "plugins.baah_adapter.script.config.script.if_manage_config.label": "Wichtige Einstellungen verwalten",
   "plugins.baah_adapter.script.config.script.if_manage_config.tip": "Wenn „Wichtige Einstellungen verwalten“ aktiviert ist, richtet die App BAAH vor dem Start ein: BAAH beendet sich nach dem Durchlauf und speichert Protokolle auf der Festplatte. Danach stellt die App Ihre ursprünglichen Einstellungen wieder her. Lassen Sie das Feld für den Emulatorpfad in BAAH leer, damit diese App statt BAAH den Emulator startet. Ist die Option aktiviert, leert die App das Feld für Sie. Andernfalls leeren Sie es selbst in BAAH, damit nicht beide Programme versuchen, den Emulator zu starten.",
   "plugins.baah_adapter.script.config.script.push_log_enabled.label": "Details zu Aufgabenknoten melden",

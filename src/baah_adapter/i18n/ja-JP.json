@@ -30,6 +30,8 @@
   "plugins.baah_adapter.script.config.updates.label": "BAAH プログラム更新",
   "plugins.baah_adapter.script.config.script.baah_path.label": "メインプログラムのパス",
   "plugins.baah_adapter.script.config.script.baah_path.tip": "BAAH 本体（BAAH.exe）のフルパスです。プログラムフォルダー・設定フォルダー・ログフォルダーはすべてこの場所から導出されるため、別途指定する必要はありません",
+  "plugins.baah_adapter.script.config.script.find_installation.label": "インストール先を探す",
+  "plugins.baah_adapter.script.config.script.find_installation.tip": "この PC で実行中の BAAH または既存の BAAH ショートカットを探します。パスが未設定で候補が一件の場合のみ自動入力します。",
   "plugins.baah_adapter.script.config.script.if_manage_config.label": "重要な設定項目を管理する",
   "plugins.baah_adapter.script.config.script.if_manage_config.tip": "有効にすると、実行前に BAAH の動作に必要な設定（終了後に自動終了、ログのファイル出力）を本ソフトが自動で書き込み、実行後に元の値へ戻します BAAH 側でエミュレーターの自動起動をオフにしてください：BAAH の「エミュレーターのパス」を空にし、エミュレーターは本ソフトに起動させます。上の「重要な設定項目を管理する」を有効にすると本ソフトが自動で空にします。「いいえ」にした場合は BAAH のエミュレーター設定でご自身で空にしてください。そうしないと両方が別々にエミュレーターを起動して取り合いになります",
   "plugins.baah_adapter.script.config.script.push_log_enabled.label": "タスクノードの詳細を通知する",
