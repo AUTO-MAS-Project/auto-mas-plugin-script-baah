@@ -347,7 +347,11 @@ class BAAHExpander(UserExpander[BAAHConfig]):
             await close_emulator(self)
             await config_manager.flush()
             users = tuple(self.script_info.users.values())
-            uncompleted = sum(user.status in {"异常", "等待"} for user in users)
+            uncompleted_statuses = {"异常", "等待", "已取消"}
+            # BAAH retains the running account node after a manual stop.
+            if self.cancelled or self.task_info.info.status == "cancelled":
+                uncompleted_statuses.add("运行")
+            uncompleted = sum(user.status in uncompleted_statuses for user in users)
             rows = []
             for user in users:
                 entries = [
