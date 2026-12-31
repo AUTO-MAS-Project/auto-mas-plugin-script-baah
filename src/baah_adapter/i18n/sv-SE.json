@@ -30,6 +30,8 @@
   "plugins.baah_adapter.script.config.updates.label": "BAAH programuppdateringar",
   "plugins.baah_adapter.script.config.script.baah_path.label": "Huvudprogramvägen",
   "plugins.baah_adapter.script.config.script.baah_path.tip": "Full väg BAAH huvudprogrammet (BAAH.exe); programkatalogen och dess konfig och log kataloger är alla härledda från det",
+  "plugins.baah_adapter.script.config.script.find_installation.label": "Hitta installation",
+  "plugins.baah_adapter.script.config.script.find_installation.tip": "Hittar en BAAH-instans som körs eller en befintlig BAAH-genväg på datorn. Sökvägen fylls bara i när exakt en träff hittas och ingen sökväg redan har valts.",
   "plugins.baah_adapter.script.config.script.if_manage_config.label": "Hantera viktiga inställningar",
   "plugins.baah_adapter.script.config.script.if_manage_config.tip": "När ”Hantera viktiga inställningar” är aktiverat ställer appen in BAAH före körningen så att BAAH avslutas när det är klart och sparar loggar på disken. Efteråt återställs dina tidigare inställningar. Låt den här appen starta emulatorn i stället för BAAH: sökvägen till emulatorn i BAAH ska vara tom. När alternativet är aktiverat tömmer appen fältet åt dig. Annars behöver du tömma det själv i BAAH så att inte båda försöker starta emulatorn.",
   "plugins.baah_adapter.script.config.script.push_log_enabled.label": "Rapportera detaljer om uppgiftsnoder",

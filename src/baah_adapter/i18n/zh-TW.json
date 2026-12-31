@@ -30,6 +30,8 @@
   "plugins.baah_adapter.script.config.updates.label": "BAAH 程式更新",
   "plugins.baah_adapter.script.config.script.baah_path.label": "主程式路徑",
   "plugins.baah_adapter.script.config.script.baah_path.tip": "BAAH 主程式（BAAH.exe）的完整路徑；程式目錄、配置目錄與日誌目錄都由它所在的目錄派生，無需另行選擇",
+  "plugins.baah_adapter.script.config.script.find_installation.label": "尋找安裝",
+  "plugins.baah_adapter.script.config.script.find_installation.tip": "尋找本機正在執行或已有 BAAH 捷徑的主程式；僅唯一符合且尚未設定路徑時自動填入。",
   "plugins.baah_adapter.script.config.script.if_manage_config.label": "託管關鍵設定項目",
   "plugins.baah_adapter.script.config.script.if_manage_config.tip": "開啟後，本軟體會在執行前自動寫入 BAAH 執行所需的設定（執行結束自動退出、開啟日誌落盤），執行結束後恢復你的原值 請在 BAAH 中關閉自動啟動模擬器：把它的「模擬器路徑」留空，模擬器交給本軟體啟動。開啟上面的「託管關鍵設定項目」時本軟體會自動置空該項；若把它設為「否」，請自己在 BAAH 的模擬器設定裡清空，否則兩邊會各拉起一臺模擬器互相搶佔",
   "plugins.baah_adapter.script.config.script.push_log_enabled.label": "推送任務節點詳情",

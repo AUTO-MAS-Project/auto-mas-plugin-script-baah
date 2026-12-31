@@ -2,11 +2,24 @@
 
 from __future__ import annotations
 
+import asyncio
+import os
 from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from auto_mas_core import Config, Plugin, ScriptEntry, TagItem, UserEntry, ui_visibility
+from auto_mas_core import (
+    Config,
+    Plugin,
+    PluginError,
+    ScriptEntry,
+    TagItem,
+    Trigger,
+    UserEntry,
+    trigger,
+    trigger_field,
+    ui_visibility,
+)
 from auto_mas_core.host.config import (
     ConfigCollection,
     ConfigGroup,
@@ -291,10 +304,16 @@ class BAAHConfig(ScriptEntry):
 
     class ScriptFields(ConfigGroup):
         baah_path: Annotated[
-            BAAHInstallPath, legacy(group="Script", name="BAAHPath")
+            BAAHInstallPath,
+            legacy(group="Script", name="BAAHPath"),
+            ui(action_ref="script.find_installation"),
         ] = Field(
             default_factory=lambda: None,
             description="BAAH 主程序路径；程序目录、配置目录与日志目录都从它派生",
+        )
+
+        find_installation: Trigger = trigger(
+            timeout=30, description="查找本机正在运行或已有快捷方式的 BAAH"
         )
 
         if_manage_config: Annotated[
@@ -313,6 +332,28 @@ class BAAHConfig(ScriptEntry):
 
     script: ScriptFields = Field(default_factory=ScriptFields)
     users: ConfigCollection[BAAHUserConfig] = collection(BAAHUserConfig)
+
+    @trigger_field("script.find_installation")
+    async def _find_installation(self) -> None:
+        from .discovery import discover_installations
+
+        candidates = await asyncio.to_thread(discover_installations)
+        if not candidates:
+            raise PluginError("未找到正在运行或已有快捷方式的 BAAH，请手动选择主程序。")
+        current = self.script.baah_path
+        if len(candidates) == 1:
+            path = candidates[0]
+            if current is None:
+                self.script.baah_path = path
+                await self.commit()
+                return
+            if os.path.normcase(str(current)) == os.path.normcase(str(path)):
+                return
+        choices = "；".join(str(path) for path in candidates)
+        raise PluginError(
+            f"已找到 {len(candidates)} 个 BAAH 主程序：{choices}。"
+            "未更改原路径，请手动选择所需主程序。"
+        )
 
     @virtual_field("ui.hints")
     def _get_ui_hints(self) -> UiHintsMap:
