@@ -280,13 +280,20 @@ class BAAHExpander(UserExpander[BAAHConfig]):
                     root, self.script_config, prepared=candidate
                 )
                 await script_install.run_worker(snapshot_original_receipts, root)
+                installation_started = False
+
+                async def install():
+                    nonlocal installation_started
+                    installation_started = True
+                    await adapter.install()
+
                 try:
                     result = await run_managed_script_install(
                         request,
                         install_root=root,
                         inspect=adapter.inspect,
                         acknowledge=adapter.acknowledge,
-                        install=adapter.install,
+                        install=install,
                         ensure_idle=adapter.ensure_idle,
                         after_rollback=adapter.after_rollback,
                     )
@@ -294,7 +301,19 @@ class BAAHExpander(UserExpander[BAAHConfig]):
                     point(self, "script_update", state="failed")
                     raise
                 finally:
-                    await adapter.ensure_idle()
+                    try:
+                        await adapter.ensure_idle()
+                    except BaseException as error:
+                        # A verified archive not handed to the installer has
+                        # no active writer, even if the old installation is busy.
+                        if not installation_started:
+                            try:
+                                shutil.rmtree(candidate.archive.parent)
+                            except OSError as cleanup_error:
+                                error.add_note(
+                                    f"Failed to remove unused download: {cleanup_error}"
+                                )
+                        raise
                     if candidate.archive.parent.exists():
                         shutil.rmtree(candidate.archive.parent)
                     if backup.read() is None:
