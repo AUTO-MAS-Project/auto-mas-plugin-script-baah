@@ -51,7 +51,7 @@ BAAH 插件 2.0.8 要求 AUTO-MAS 5.10.0-beta.4 及以上的 5.10 系列版本�
 
 CI、演练和发布按插件声明的 `auto-mas-core` 依赖匹配主仓 SDK 标签。手动运行 `publish.yml` 可在 Windows 和 Linux 上严格验收，不会上传 PyPI。
 
-默认分支推送和拉取请求都会构建 wheel 和源码包。维护者准备发版时，更新 `pyproject.toml` 的版本和 `CHANGELOG.md`，再推送与版本一致的 `v<版本>` 标签。`publish.yml` 会校验包元数据，并通过 GitHub 的 `pypi` 环境将同一批构建产物上传至 PyPI。
+默认分支推送和拉取请求都会构建 wheel 和源码包。维护者准备发版时，提升 `pyproject.toml` 版本并按下方说明收录更新日志；发版 PR 合并后再推送与版本一致的 `v<版本>` 标签。`publish.yml` 会校验包元数据，并通过 GitHub 的 `pypi` 环境将同一批构建产物上传至 PyPI。
 
 </details>
 
@@ -82,3 +82,7 @@ CI、演练和发布按插件声明的 `auto-mas-core` 依赖匹配主仓 SDK �
 - QQ 交流群：[957750551](https://qm.qq.com/q/bd9fISNoME)
 - QQ 开发者交流群：[1094208135](https://qm.qq.com/q/MJYbfjwScM)
 - Telegram：[@AUTO_MAS_top](https://t.me/AUTO_MAS_top)
+
+## 更新日志维护
+
+日常改动按 [碎片规则](changelog.d/README.md) 提交，不直接改根日志。发版 PR 由维护者加 `release` 标签，提升版本后运行 `python scripts/changelog.py collect`，把新版本段和已收录碎片的删除一起提交。标签不会触发发布，现有发版方式不变。
